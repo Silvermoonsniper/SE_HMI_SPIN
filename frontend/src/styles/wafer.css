@@ -21,6 +21,7 @@ body[data-configuration-mode="false"] .deco-box.wafer-measurement-tab { pointer-
 .wafer-spot-select { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; font-size: 11px; font-weight: 600; }
 .wafer-measurement-tab select { width: 100%; min-width: 0; border: 1px solid #b7c8d7; border-radius: 6px; padding: 7px 9px; background: #fff; color: #20354a; font-size: 12px; cursor: pointer; }
 .wafer-remove { align-self: flex-start; border: 0; background: transparent; color: #526b7f; font-size: 22px; cursor: pointer; padding: 0 2px; }
+.wafer-mode-tabs.layout-page-tabs { flex: none; padding: 8px 20px; border-bottom: 1px solid #dae4ed; background: #f8fafc; }
 .wafer-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 0.95fr); flex: 1; min-height: 0; overflow: auto; }
 .wafer-session { padding: 18px 20px; min-width: 0; overflow: auto; }
 .wafer-measurement-tab h4 { margin: 0 0 12px; font-size: 13px; font-weight: 700; }

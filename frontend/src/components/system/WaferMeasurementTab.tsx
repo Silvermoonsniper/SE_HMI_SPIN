@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
 import { shallow } from 'zustand/shallow'
 import type { DeviceParamsMap, LayoutDecorationEntry, WaferMeasurementSession } from '../../api/types'
 import { useAppStore } from '../../store/appStore'
@@ -20,6 +21,10 @@ interface Props {
 }
 
 const EMPTY_DEVICES: DeviceParamsMap = {}
+const WAFER_MODES = [
+  { id: 'materials-library', label: 'Mode 1: Materials Library' },
+  { id: 'uniform-deposition', label: 'Mode 2: Uniform Deposition' },
+] as const
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 })
 const WAFER_LEFT_EDGE = 45
 const waferCutHalfHeight = Math.sqrt(142 ** 2 - (160 - WAFER_LEFT_EDGE) ** 2)
@@ -27,7 +32,10 @@ const WAFER_OUTLINE = `M ${WAFER_LEFT_EDGE} ${160 - waferCutHalfHeight} A 142 14
 
 export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange, onSaveSession }: Props) {
   const ref = useRef<HTMLDivElement>(null)
+  const modeTabsRef = useRef<HTMLDivElement>(null)
   const graphicId = `wafer-${useId().replace(/:/g, '')}`
+  const [mode, setMode] = useState<(typeof WAFER_MODES)[number]['id']>('materials-library')
+  const allowsSpotConfiguration = mode === 'uniform-deposition'
   const [editing, setEditing] = useState<TechniqueRow | null>(null)
   const [removing, setRemoving] = useState<{ device: string; technique: TechniqueRow } | null>(null)
   const [editingGas, setEditingGas] = useState<{ gas: GasKind; device: string } | null>(null)
@@ -85,6 +93,20 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
     patchSettings({ selectedSpot: value, selectedSessionSpot: undefined })
     setEditMessage('')
   }
+  const selectMode = (nextMode: typeof mode) => {
+    setMode(nextMode)
+    setAddingSpot(null)
+  }
+  const handleModeKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let next: number
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') next = 1 - index
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = WAFER_MODES.length - 1
+    else return
+    event.preventDefault()
+    selectMode(WAFER_MODES[next].id)
+    modeTabsRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
+  }
   const waferPoint = (svg: SVGSVGElement, clientX: number, clientY: number) => {
     const matrix = svg.getScreenCTM()
     if (!matrix) return null
@@ -93,7 +115,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
     return point.x >= WAFER_LEFT_EDGE && x * x + y * y <= 1 ? { x, y } : null
   }
   const openSpotWindow = (x: number, y: number) => {
-    if (!wafer) return
+    if (!allowsSpotConfiguration || !wafer) return
     const coordinatesMm = { x: Math.round(x * lengthMm / 2 * 1000) / 1000 || 0, y: Math.round(y * widthMm / 2 * 1000) / 1000 || 0 }
     const existing = sessionSpots.find(([, entry]) => entry.waferId === wafer && entry.coordinatesMm
       && Math.abs(entry.coordinatesMm.x - coordinatesMm.x) < 0.001 && Math.abs(entry.coordinatesMm.y - coordinatesMm.y) < 0.001)
@@ -118,6 +140,10 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
       activeTechnique: String(latest[`${potentiostatDevice}._active_technique`]?.value ?? ''),
       sources: { spotDevice, gasDevice, potentiostatDevice },
     } })
+  }
+  const selectSessionSpot = (id: string, point: { x: number; y: number }) => {
+    if (allowsSpotConfiguration) openSpotWindow(point.x, point.y)
+    else patchSettings({ selectedSessionSpot: id })
   }
   const addSessionSpot = async (session: WaferMeasurementSession) => {
     const editor = useEditorStore.getState()
@@ -180,7 +206,16 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
         </label>
         {isConfigure && <button type="button" className="wafer-remove" aria-label="Remove wafer measurement tab" onClick={() => remove(decoration.id)}>×</button>}
       </header>
-      <div className="wafer-body control-section">
+      <div ref={modeTabsRef} className="wafer-mode-tabs layout-page-tabs control-section" role="tablist" aria-label="Wafer measurement mode">
+        {WAFER_MODES.map(({ id, label }, index) => (
+          <button key={id} id={`${graphicId}-${id}`} type="button" role="tab"
+            aria-controls={`${graphicId}-mode-panel`} aria-selected={mode === id} tabIndex={mode === id ? 0 : -1}
+            onClick={() => selectMode(id)} onKeyDown={(event) => handleModeKeyDown(event, index)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="wafer-body control-section" role="tabpanel" id={`${graphicId}-mode-panel`} aria-labelledby={`${graphicId}-${mode}`}>
         <section className="wafer-session" aria-label="Measurement session">
           <div className="wafer-section-title"><h4>Measurement session</h4><span className="wafer-live">Live</span></div>
           <div className="wafer-flow-grid">
@@ -212,7 +247,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
           {editMessage && <p className="wafer-save-message" role="status" aria-label="Technique edit status">{editMessage}</p>}
           <section className="wafer-session-spots" aria-label="Measurement session spots">
             <h4>Session spots ({sessionSpots.length})</h4>
-            {!sessionSpots.length && <p className="wafer-empty">Click the wafer to add a measurement spot.</p>}
+            {!sessionSpots.length && <p className="wafer-empty">{allowsSpotConfiguration ? 'Click the wafer to add a measurement spot.' : 'No session spots yet.'}</p>}
             <ol>{sessionSpots.map(([id, session]) => <li key={id}>
               <button type="button" className="wafer-session-spot-name" onClick={() => {
                 if (session.waferId) patchSettings({ selectedSessionSpot: id })
@@ -267,8 +302,8 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
               if (x < WAFER_LEFT_EDGE || point.x * point.x + point.y * point.y > 1) return null
               return <g key={id} role="button" tabIndex={0} aria-label={`Session spot ${session.spotLabel}`} aria-pressed={settings.selectedSessionSpot === id}
                 className={`wafer-spot wafer-session-spot${settings.selectedSessionSpot === id ? ' is-selected' : ''}`} transform={`translate(${x}, ${y})`}
-                onClick={(event) => { event.stopPropagation(); openSpotWindow(point.x, point.y) }}
-                onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openSpotWindow(point.x, point.y) } }}>
+                onClick={(event) => { event.stopPropagation(); selectSessionSpot(id, point) }}
+                onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectSessionSpot(id, point) } }}>
                 <title>{session.spotLabel}</title><circle className="wafer-spot-hit" r="12" /><circle className="wafer-spot-dot" r="3" />
               </g>
             })}
