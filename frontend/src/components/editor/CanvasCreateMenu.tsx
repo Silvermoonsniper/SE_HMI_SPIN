@@ -36,6 +36,7 @@ const DECORATION_OPTIONS = [
   { value: 'switch', label: 'Valve Switch' },
   { value: 'label', label: 'Text Label' },
   { value: 'wafer_measurement_tab', label: 'Wafer measurement tab' },
+  { value: 'measurement_graph', label: 'Graph' },
 ]
 
 export function CanvasCreateMenu({

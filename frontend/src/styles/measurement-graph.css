@@ -1,0 +1,304 @@
+.deco-box.measurement-graph {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-width: 390px;
+  min-height: 410px;
+  padding: 0;
+  overflow: hidden;
+  color: #142b49;
+  background: #fff;
+  border: 1px solid #ccd9ea;
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgb(24 49 79 / 14%);
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 14px;
+  cursor: default;
+}
+
+body[data-configuration-mode="false"] .deco-box.measurement-graph {
+  pointer-events: auto !important;
+}
+
+.measurement-graph-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 0 0 auto;
+  padding: 0 14px;
+  color: #f7fbff;
+  background: linear-gradient(105deg, #142f4e, #1c456b);
+}
+
+.measurement-graph-handle {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1;
+  min-width: 0;
+  padding: 13px 0;
+  cursor: grab;
+  user-select: none;
+}
+
+.measurement-graph-handle:active { cursor: grabbing; }
+.measurement-graph-handle:focus-visible { outline-offset: -3px; }
+.measurement-graph-grip {
+  width: 12px;
+  height: 18px;
+  flex: 0 0 12px;
+  background: radial-gradient(circle at 2px 2px, #92b7db 1.4px, transparent 1.6px) 1px 1px / 5px 5px;
+}
+
+.measurement-graph-header h3 { margin: 0; font-size: 16px; font-weight: 650; }
+.measurement-graph-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: #ffffff24;
+  color: #f6faff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.measurement-graph-status span { width: 7px; height: 7px; border-radius: 50%; background: #c8d5e4; }
+.measurement-graph-status[data-live="true"] span { background: #6ce9b6; }
+.measurement-graph-remove {
+  padding: 2px 5px;
+  color: #e8f2fe;
+  background: transparent;
+  border: 0;
+  font: 21px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.measurement-graph-remove:hover { color: #fff; background: #ffffff2e; border-radius: 5px; }
+.measurement-graph-controls {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  flex: 0 0 auto;
+  padding: 12px 14px 10px;
+  background: #f5f8fd;
+}
+
+.measurement-graph-field { display: grid; gap: 4px; flex: 0 1 180px; min-width: 0; }
+.measurement-graph-field label, .measurement-graph-menu label { color: #435b76; font-size: 12px; font-weight: 650; }
+.measurement-graph select, .measurement-graph-menu select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 1px solid #bccce0;
+  border-radius: 7px;
+  background: #fff;
+  color: #1d3452;
+  font: inherit;
+}
+
+.measurement-graph-add {
+  min-height: 34px;
+  padding: 5px 11px;
+  border: 1px solid #1f5cad;
+  border-radius: 7px;
+  color: #fff;
+  background: #245fae;
+  font: inherit;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.measurement-graph-add:hover { background: #194c93; }
+.measurement-graph-legend {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 78px;
+  overflow: auto;
+  padding: 8px 14px;
+  border-block: 1px solid #e2eaf5;
+}
+
+.measurement-graph-legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px;
+  color: #263d5c;
+  background: #fff;
+  border: 1px solid #d5e1ef;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.measurement-graph-legend button[aria-pressed="true"] { border-color: #8baad4; background: #eaf2ff; }
+.measurement-graph-legend button[aria-pressed="false"] { color: #526782; }
+.measurement-graph-legend button[aria-pressed="false"] span:last-child { text-decoration: line-through; }
+.measurement-graph-legend button[aria-pressed="false"] .measurement-graph-sample { opacity: .45; }
+.measurement-graph-legend button:hover { border-color: #7e9fcb; }
+.measurement-graph-sample { width: 23px; flex: 0 0 23px; border-top: 3px solid var(--trace-color); }
+.measurement-graph-sample.dash { border-top-style: dashed; }
+.measurement-graph-sample.dot { border-top-style: dotted; }
+.measurement-graph-sample.dashdot {
+  height: 3px;
+  border: 0;
+  background: repeating-linear-gradient(90deg, var(--trace-color) 0 8px, transparent 8px 11px, var(--trace-color) 11px 13px, transparent 13px 16px);
+}
+
+.measurement-graph-plot { position: relative; flex: 1; min-height: 0; padding: 0 4px; }
+.measurement-graph-chart { width: 100%; height: 100%; }
+.measurement-graph-empty {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 6px;
+  color: #536680;
+  background: #fff;
+  box-shadow: 0 1px 8px #1f3a581a;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.measurement-graph-range {
+  display: grid;
+  gap: 3px;
+  flex: 0 0 auto;
+  padding: 8px 18px 10px 14px;
+  background: #f5f8fd;
+  border-top: 1px solid #e2eaf5;
+}
+
+.measurement-graph-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.measurement-graph-presets button {
+  padding: 3px 7px;
+  color: #344e6f;
+  background: #fff;
+  border: 1px solid #d5e1ef;
+  border-radius: 5px;
+  font: 650 12px/1.3 Inter, system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.measurement-graph-presets button:hover { border-color: #7e9fcb; }
+.measurement-graph-presets button[aria-pressed="true"] {
+  color: #154a91;
+  background: #e3efff;
+  border-color: #8baad4;
+}
+
+.measurement-graph-slider { position: relative; height: 24px; }
+.measurement-graph-slider-track {
+  position: absolute;
+  inset: 9px 9px;
+  border-radius: 5px;
+  background: linear-gradient(to right,
+    #d7e2f0 0 var(--range-start),
+    #427ac3 var(--range-start) var(--range-end),
+    #d7e2f0 var(--range-end) 100%);
+}
+
+.measurement-graph-slider input[type="range"] {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.measurement-graph-slider input::-webkit-slider-runnable-track { background: transparent; }
+.measurement-graph-slider input::-moz-range-track { background: transparent; }
+.measurement-graph-slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 2px solid #245fae;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px #17376033;
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+.measurement-graph-slider input::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 2px solid #245fae;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px #17376033;
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+.measurement-graph-slider input:focus { z-index: 1; }
+.measurement-graph-slider input:focus-visible { outline: 2px solid #245fae; outline-offset: 2px; border-radius: 4px; }
+.measurement-graph-slider[data-disabled="true"] { opacity: .55; }
+.measurement-graph-slider input:disabled::-webkit-slider-thumb { pointer-events: none; }
+.measurement-graph-slider input:disabled::-moz-range-thumb { pointer-events: none; }
+.measurement-graph-range-labels {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 10px;
+  color: #435b76;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.measurement-graph-history-warning { flex-basis: 100%; color: #88491c; }
+
+.deco-box.measurement-graph .measurement-graph-resize { display: block; z-index: 5; }
+.measurement-graph-menu {
+  position: fixed;
+  z-index: 5200;
+  display: grid;
+  gap: 9px;
+  width: 240px;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  padding: 12px;
+  color: #142b49;
+  background: #fff;
+  border: 1px solid #bacde4;
+  border-radius: 9px;
+  box-shadow: 0 12px 32px #172e5266;
+  font: 14px Inter, system-ui, sans-serif;
+}
+
+.measurement-graph-menu > label { display: flex; justify-content: space-between; align-items: center; }
+.measurement-graph-menu input[type="color"] { width: 43px; height: 28px; cursor: pointer; }
+.measurement-graph-menu-field { display: grid; grid-template-columns: minmax(52px, 1fr) 116px; align-items: center; gap: 6px; }
+.measurement-graph-menu > button {
+  justify-self: start;
+  border: 0;
+  padding: 4px 0;
+  color: #a13546;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.measurement-graph-menu > button:disabled { color: #586b85; cursor: default; }

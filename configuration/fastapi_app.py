@@ -30,9 +30,11 @@ from fastapi.staticfiles import StaticFiles
 
 import uvicorn
 
+from frappy.errors import SECoPError
 from spin.backend import Request as SpinRequest
 from spin.utils import StreamConnection
 
+from configuration.bluesky_routes import BlueskyRoutes
 from configuration.extended_backend import (
     ASSETS_DIR,
     DATA_EXPORT_DIR,
@@ -53,6 +55,7 @@ from configuration.nexus_export import (
     list_export_files,
     resolve_export_file,
 )
+from configuration.wafer_spots import SpotConflict, WaferSpotWrite, write_wafer_spot
 from configuration.ws_hub import update_hub
 
 CONFIG_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -110,14 +113,19 @@ class SPAStaticFiles(StaticFiles):
 
 def create_app(backend=None):
     """Build the FastAPI application bound to one ExtendedBackend instance."""
+    bluesky = BlueskyRoutes()
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
         """Bind the update hub to the running API event loop at startup."""
         update_hub.bind_loop(asyncio.get_running_loop())
-        yield
+        try:
+            yield
+        finally:
+            await asyncio.to_thread(bluesky.close)
 
     app = FastAPI(title='spin-gui-SE API', lifespan=lifespan)
+    app.include_router(bluesky.router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=['*'],
@@ -254,6 +262,7 @@ def create_app(backend=None):
         offset = _parse_int(params.get('offset'), 0)
         cursor_timestamp_ms = _parse_int(params.get('cursor_timestamp_ms'))
         cursor_id = _parse_int(params.get('cursor_id'))
+        bucket_ms = _parse_int(params.get('bucket_ms'))
 
         if backend and hasattr(backend, 'get_device_history'):
             payload = backend.get_device_history(
@@ -264,6 +273,7 @@ def create_app(backend=None):
                 offset=offset,
                 cursor_timestamp_ms=cursor_timestamp_ms,
                 cursor_id=cursor_id,
+                **({'bucket_ms': bucket_ms} if bucket_ms is not None else {}),
             )
         else:
             info = _history_db_connection_settings()
@@ -603,6 +613,17 @@ def create_app(backend=None):
     # ------------------------------------------------------------------
     # Write / command APIs
     # ------------------------------------------------------------------
+
+    @app.post('/api/wafer_spots')
+    def api_write_wafer_spot(payload: WaferSpotWrite):
+        try:
+            return write_wafer_spot(backend, payload)
+        except SpotConflict as exc:
+            return _error(exc, 409)
+        except (ValueError, SECoPError) as exc:
+            return _error(exc, 400)
+        except Exception as exc:
+            return _error(str(exc), 502)
 
     @app.post('/api/send_request')
     def api_send_request(payload: Optional[Dict[str, Any]] = Body(None)):

@@ -3,6 +3,8 @@ import type { KeyboardEvent } from 'react'
 import type { LayoutSubpage } from '../../api/types'
 import { MAIN_PAGE_ID } from '../editor/layoutPages'
 
+export const BLUESKY_PAGE_ID = 'builtin:bluesky'
+
 interface LayoutPageTabsProps {
   pages: LayoutSubpage[]
   activeId: string
@@ -16,7 +18,7 @@ interface LayoutPageTabsProps {
 
 export function LayoutPageTabs({ pages, activeId, canEdit, onSelect, onAdd, onRename, onRemove, onSave }: LayoutPageTabsProps) {
   const tabsRef = useRef<HTMLDivElement>(null)
-  const tabs = [{ id: MAIN_PAGE_ID, name: 'Main' }, ...pages]
+  const tabs = [{ id: MAIN_PAGE_ID, name: 'Main' }, ...pages, { id: BLUESKY_PAGE_ID, name: 'Bluesky' }]
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     let next: number
     if (event.key === 'ArrowRight') next = (index + 1) % tabs.length
@@ -34,10 +36,10 @@ export function LayoutPageTabs({ pages, activeId, canEdit, onSelect, onAdd, onRe
       <div ref={tabsRef} role="tablist" aria-label="GUI pages" className="layout-page-tabs">
         {tabs.map((page, index) => (
           <button key={page.id} type="button" role="tab" id={`layout-tab-${page.id}`}
-            aria-controls="layout-page-canvas" aria-selected={activeId === page.id}
+            aria-controls={page.id === BLUESKY_PAGE_ID ? 'layout-page-bluesky' : 'layout-page-canvas'} aria-selected={activeId === page.id}
             tabIndex={activeId === page.id ? 0 : -1}
             onClick={() => onSelect(page.id)} onKeyDown={(event) => handleKeyDown(event, index)}>
-            {page.name}
+            {page.id !== BLUESKY_PAGE_ID && page.name.toLowerCase() === 'bluesky' ? `${page.name} (layout page)` : page.name}
           </button>
         ))}
       </div>

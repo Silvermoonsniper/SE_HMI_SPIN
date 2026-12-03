@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { api } from '../../api/client'
 import { useAppStore } from '../../store/appStore'
 import { fetchAndMergeLatestValuesOnce } from './deviceUtils'
-import { parameterInfo, techniqueSelector, type TechniqueRow } from './waferMeasurement'
+import { changeTechnique, techniqueActionSupported, type TechniqueRow } from './waferMeasurement'
 
 interface Props {
   device: string
@@ -17,8 +16,7 @@ export function RemoveTechniqueDialog({ device, technique, onClose, onRemoved }:
   const info = useAppStore((s) => s.deviceParams?.[device])
   const [removing, setRemoving] = useState(false)
   const [error, setError] = useState('')
-  const meta = parameterInfo(info, '_remove_technique_target')
-  const supported = meta?.readonly !== true && (meta?.readonly === false || info?.params?.includes('_remove_technique_target'))
+  const supported = techniqueActionSupported(info, 'remove')
 
   useEffect(() => {
     const dialog = ref.current
@@ -34,9 +32,7 @@ export function RemoveTechniqueDialog({ device, technique, onClose, onRemoved }:
     setRemoving(true)
     setError('')
     try {
-      const config = useAppStore.getState().latestValues[`${device}._technique_config`]?.value
-      const selector = techniqueSelector(info, '_remove_technique_target', technique, config)
-      await api.writeDeviceParameter(device, '_remove_technique_target', selector)
+      await changeTechnique(device, info, technique)
       void fetchAndMergeLatestValuesOnce().catch(() => undefined)
       onRemoved()
     } catch (err) {
@@ -54,7 +50,7 @@ export function RemoveTechniqueDialog({ device, technique, onClose, onRemoved }:
         <p>{device} · Queue position {technique.queueIndex}</p></header>
       <div className="wafer-technique-editor-fields">
         <p id="remove-technique-description">Remove this technique from the potentiostat queue?</p>
-        {!supported && <p role="alert">This potentiostat does not expose a writable technique-removal parameter.</p>}
+        {!supported && <p role="alert">Technique removal is unavailable on this potentiostat.</p>}
         {error && <p className="wafer-technique-editor-error" role="alert">{error}</p>}
       </div>
       <footer><button type="button" data-cancel disabled={removing} onClick={onClose}>Cancel</button>

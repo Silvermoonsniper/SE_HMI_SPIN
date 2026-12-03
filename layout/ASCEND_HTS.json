@@ -252,7 +252,7 @@
       "deviceKey": "sim_cell_gas_dosing_massflow_contr0",
       "logicalName": "sim_cell_gas_dosing_massflow_contr0",
       "left": "387px",
-      "top": "80px",
+      "top": "87px",
       "width": "340px",
       "height": "120px",
       "info": {
@@ -267,7 +267,6 @@
           "_I_value",
           "_D_value",
           "_gastype_select",
-          "_valveposition",
           "_control_mode"
         ],
         "all_params": [
@@ -284,11 +283,11 @@
           "_value_uncalibrated",
           "_target_calibrated",
           "target_limits",
-          "_gastype",
           "_tolerance",
           "_P_value",
           "_I_value",
           "_D_value",
+          "_gastype",
           "_gastype_select",
           "_valveposition",
           "_control_mode",
@@ -355,9 +354,11 @@
           },
           {
             "pollinterval": {
-              "description": "polling interval",
+              "description": "default poll interval",
               "datainfo": {
-                "min": 0,
+                "unit": "s",
+                "min": 0.1,
+                "max": 120,
                 "type": "double"
               },
               "readonly": false
@@ -365,7 +366,7 @@
           },
           {
             "ramp": {
-              "description": "desired ramp speed for gas flow of gas",
+              "description": "desired ramp speed for gas flow of gas (0: no ramp)",
               "datainfo": {
                 "unit": "mln/min^2",
                 "min": 0,
@@ -377,7 +378,7 @@
           },
           {
             "setpoint": {
-              "description": "setpoint of  massflow controller",
+              "description": "setpoint of massflow controller",
               "datainfo": {
                 "unit": "mln/min",
                 "min": 0,
@@ -389,7 +390,7 @@
           },
           {
             "stop": {
-              "description": "Stop ramping the setpoint\n\nby setting the current setpoint as new target",
+              "description": "Stop ramping: the current setpoint becomes the new target",
               "datainfo": {
                 "type": "command"
               }
@@ -457,7 +458,7 @@
           },
           {
             "target_limits": {
-              "description": "Limits for desired massflow of gas",
+              "description": "limits for the target",
               "datainfo": {
                 "type": "tuple",
                 "members": [
@@ -474,16 +475,6 @@
                     "type": "double"
                   }
                 ]
-              },
-              "readonly": true
-            }
-          },
-          {
-            "_gastype": {
-              "description": "chemical formula of gas type handled by flow controller",
-              "datainfo": {
-                "maxchars": 50,
-                "type": "string"
               },
               "readonly": true
             }
@@ -526,7 +517,7 @@
           },
           {
             "_D_value": {
-              "description": "Deviative const for controller",
+              "description": "Derivative const for controller",
               "datainfo": {
                 "min": 0,
                 "max": 20000,
@@ -534,6 +525,16 @@
               },
               "readonly": false,
               "group": "control parameter"
+            }
+          },
+          {
+            "_gastype": {
+              "description": "chemical formula of gas type handled by flow controller",
+              "datainfo": {
+                "maxchars": 50,
+                "type": "string"
+              },
+              "readonly": true
             }
           },
           {
@@ -563,13 +564,13 @@
                 "max": 100,
                 "type": "double"
               },
-              "readonly": false,
+              "readonly": true,
               "group": "control parameter"
             }
           },
           {
             "_control_mode": {
-              "description": "control mode of  massflow controller",
+              "description": "control mode of massflow controller",
               "datainfo": {
                 "type": "enum",
                 "members": {
@@ -636,7 +637,6 @@
           "_I_value",
           "_D_value",
           "_gastype_select",
-          "_valveposition",
           "_control_mode"
         ],
         "all_params": [
@@ -653,11 +653,11 @@
           "_value_uncalibrated",
           "_target_calibrated",
           "target_limits",
-          "_gastype",
           "_tolerance",
           "_P_value",
           "_I_value",
           "_D_value",
+          "_gastype",
           "_gastype_select",
           "_valveposition",
           "_control_mode",
@@ -724,9 +724,11 @@
           },
           {
             "pollinterval": {
-              "description": "polling interval",
+              "description": "default poll interval",
               "datainfo": {
-                "min": 0,
+                "unit": "s",
+                "min": 0.1,
+                "max": 120,
                 "type": "double"
               },
               "readonly": false
@@ -734,7 +736,7 @@
           },
           {
             "ramp": {
-              "description": "desired ramp speed for gas flow of gas",
+              "description": "desired ramp speed for gas flow of gas (0: no ramp)",
               "datainfo": {
                 "unit": "mln/min^2",
                 "min": 0,
@@ -746,7 +748,7 @@
           },
           {
             "setpoint": {
-              "description": "setpoint of  massflow controller",
+              "description": "setpoint of massflow controller",
               "datainfo": {
                 "unit": "mln/min",
                 "min": 0,
@@ -758,7 +760,7 @@
           },
           {
             "stop": {
-              "description": "Stop ramping the setpoint\n\nby setting the current setpoint as new target",
+              "description": "Stop ramping: the current setpoint becomes the new target",
               "datainfo": {
                 "type": "command"
               }
@@ -826,7 +828,7 @@
           },
           {
             "target_limits": {
-              "description": "Limits for desired massflow of gas",
+              "description": "limits for the target",
               "datainfo": {
                 "type": "tuple",
                 "members": [
@@ -843,16 +845,6 @@
                     "type": "double"
                   }
                 ]
-              },
-              "readonly": true
-            }
-          },
-          {
-            "_gastype": {
-              "description": "chemical formula of gas type handled by flow controller",
-              "datainfo": {
-                "maxchars": 50,
-                "type": "string"
               },
               "readonly": true
             }
@@ -895,7 +887,7 @@
           },
           {
             "_D_value": {
-              "description": "Deviative const for controller",
+              "description": "Derivative const for controller",
               "datainfo": {
                 "min": 0,
                 "max": 20000,
@@ -903,6 +895,16 @@
               },
               "readonly": false,
               "group": "control parameter"
+            }
+          },
+          {
+            "_gastype": {
+              "description": "chemical formula of gas type handled by flow controller",
+              "datainfo": {
+                "maxchars": 50,
+                "type": "string"
+              },
+              "readonly": true
             }
           },
           {
@@ -932,13 +934,13 @@
                 "max": 100,
                 "type": "double"
               },
-              "readonly": false,
+              "readonly": true,
               "group": "control parameter"
             }
           },
           {
             "_control_mode": {
-              "description": "control mode of  massflow controller",
+              "description": "control mode of massflow controller",
               "datainfo": {
                 "type": "enum",
                 "members": {
@@ -985,24 +987,17 @@
       "image": null
     },
     {
-      "id": "box-potentiostat_biologic_SP200",
-      "device": "biologic_SP200",
-      "deviceKey": "potentiostat_biologic_SP200",
-      "logicalName": "potentiostat_biologic_SP200",
+      "id": "box-sim_potentiostat_queue",
+      "device": "queue",
+      "deviceKey": "sim_potentiostat_queue",
+      "logicalName": "sim_potentiostat_queue",
       "left": "1464px",
-      "top": "271px",
-      "width": "340px",
+      "top": "264px",
+      "width": "274px",
       "height": "130px",
       "info": {
         "params": [
-          "pollinterval",
-          "_add_technique_target",
-          "_add_technique_config",
-          "_edit_technique_target",
-          "_edit_technique_config",
-          "_remove_technique_target",
-          "_exchange_technique_target",
-          "_exchange_technique_source"
+          "pollinterval"
         ],
         "all_params": [
           "status",
@@ -1010,44 +1005,38 @@
           "stop",
           "go",
           "_prepare",
-          "_vendor_name",
-          "_channel",
-          "_connected",
-          "_connection_error",
-          "_e_range",
-          "_i_range",
-          "_bandwidth",
-          "_add_technique_target",
-          "_add_technique_config",
-          "_edit_technique_target",
-          "_edit_technique_config",
-          "_remove_technique_target",
-          "_exchange_technique_target",
-          "_exchange_technique_source",
-          "_reload_pending",
-          "_cycle_number",
-          "_completed_cycles",
-          "_resume_cycle",
-          "_queue_reload_count",
-          "_queue_update_error",
-          "_technique_config",
-          "_technique_count",
-          "_technique_index",
-          "_active_technique",
-          "_hardware_state",
-          "_update"
+          "_hold",
+          "_queue",
+          "_history",
+          "_queue_length",
+          "_current_item",
+          "_current_technique",
+          "_current_sequence",
+          "_device_synced",
+          "_submit",
+          "_remove",
+          "_move",
+          "_edit",
+          "_clear",
+          "_get_schema"
         ],
         "commands": [
           "stop",
           "go",
           "_prepare",
-          "_update"
+          "_hold",
+          "_submit",
+          "_remove",
+          "_move",
+          "_edit",
+          "_clear",
+          "_get_schema"
         ],
-        "original_name": "biologic_SP200",
+        "original_name": "queue",
         "interface_classes": [
           "AcquisitionController"
         ],
-        "module_name": "biologic_SP200",
+        "module_name": "queue",
         "param_info": [
           {
             "status": {
@@ -1060,9 +1049,12 @@
                     "members": {
                       "IDLE": 100,
                       "PREPARED": 150,
+                      "HELD": 151,
                       "WARN": 200,
                       "BUSY": 300,
-                      "ERROR": 400
+                      "PREPARING": 340,
+                      "ERROR": 400,
+                      "STOP_FAILED": 402
                     }
                   },
                   {
@@ -1087,7 +1079,7 @@
           },
           {
             "stop": {
-              "description": "Stop the channel and release the whole queue; retain ownership if stopping fails.",
+              "description": "Halt the running item, keep its data and unload the device; pending items stay queued\n\nIf the device does not confirm the stop, status shows STOP_FAILED and go\nis refused; call stop again. Refused while the device is being loaded.",
               "datainfo": {
                 "type": "command"
               }
@@ -1095,7 +1087,7 @@
           },
           {
             "go": {
-              "description": "Load if needed, check hardware readiness, and start; resume if held.\n\nReuse a prepared technique only while the same shared driver still owns\nit and settings are unchanged. No-op when already running.",
+              "description": "Start the pending items, loading them first if not prepared, or resume a held queue. No-op while busy",
               "datainfo": {
                 "type": "command"
               }
@@ -1103,372 +1095,203 @@
           },
           {
             "_prepare": {
-              "description": "Reload the queue JSON file, validate and load every technique without starting.",
+              "description": "Load the queue onto the device without starting it; returns at once\n\nStatus shows PREPARING during the upload, then PREPARED (or ERROR). A\nrunning acquisition is stopped first.",
               "datainfo": {
                 "type": "command"
               }
             }
           },
           {
-            "_vendor_name": {
-              "description": "Hardware model, e.g. SP200; empty exposes the interface only",
-              "datainfo": {
-                "type": "string"
-              },
-              "readonly": true
-            }
-          },
-          {
-            "_channel": {
-              "description": "Zero-based hardware channel",
-              "datainfo": {
-                "min": 0,
-                "max": 15,
-                "type": "int"
-              },
-              "readonly": true
-            }
-          },
-          {
-            "_connected": {
-              "description": "Whether the most recent device request succeeded",
-              "datainfo": {
-                "type": "bool"
-              },
-              "readonly": true
-            }
-          },
-          {
-            "_connection_error": {
-              "description": "Last connection error",
-              "datainfo": {
-                "type": "string"
-              },
-              "readonly": true
-            }
-          },
-          {
-            "_e_range": {
-              "description": "Voltage range loaded from potentiostat_settings.json; empty before preparation",
-              "datainfo": {
-                "type": "string"
-              },
-              "readonly": true,
-              "group": "settings"
-            }
-          },
-          {
-            "_i_range": {
-              "description": "Current range loaded from potentiostat_settings.json; unused by OCV",
-              "datainfo": {
-                "type": "string"
-              },
-              "readonly": true,
-              "group": "settings"
-            }
-          },
-          {
-            "_bandwidth": {
-              "description": "Bandwidth loaded from potentiostat_settings.json; unused by OCV",
-              "datainfo": {
-                "type": "string"
-              },
-              "readonly": true,
-              "group": "settings"
-            }
-          },
-          {
-            "_add_technique_target": {
-              "description": "Write a technique and insertion index to add it; index=0 appends",
-              "datainfo": {
-                "type": "struct",
-                "members": {
-                  "name": {
-                    "type": "enum",
-                    "members": {
-                      "none": 0,
-                      "OCV": 1,
-                      "CV": 2,
-                      "CA": 3,
-                      "CP": 4,
-                      "EIS": 5
-                    }
-                  },
-                  "index": {
-                    "min": 0,
-                    "max": 16777216,
-                    "type": "int"
-                  }
-                }
-              },
-              "readonly": false,
-              "group": "add_technique"
-            }
-          },
-          {
-            "_add_technique_config": {
-              "description": "JSON object of parameters for the new technique; set before writing add_technique_target",
-              "datainfo": {
-                "type": "string"
-              },
-              "readonly": false,
-              "group": "add_technique"
-            }
-          },
-          {
-            "_edit_technique_target": {
-              "description": "Write a technique and queue index to edit it; index=0 selects a unique name",
-              "datainfo": {
-                "type": "struct",
-                "members": {
-                  "name": {
-                    "type": "enum",
-                    "members": {
-                      "none": 0,
-                      "OCV": 1,
-                      "CV": 2,
-                      "CA": 3,
-                      "CP": 4,
-                      "EIS": 5
-                    }
-                  },
-                  "index": {
-                    "min": 0,
-                    "max": 16777216,
-                    "type": "int"
-                  }
-                }
-              },
-              "readonly": false,
-              "group": "edit_technique"
-            }
-          },
-          {
-            "_edit_technique_config": {
-              "description": "JSON parameter object to merge; set before writing edit_technique_target",
-              "datainfo": {
-                "type": "string"
-              },
-              "readonly": false,
-              "group": "edit_technique"
-            }
-          },
-          {
-            "_remove_technique_target": {
-              "description": "Write a technique and queue index to remove it; index=0 selects a unique name",
-              "datainfo": {
-                "type": "struct",
-                "members": {
-                  "name": {
-                    "type": "enum",
-                    "members": {
-                      "none": 0,
-                      "OCV": 1,
-                      "CV": 2,
-                      "CA": 3,
-                      "CP": 4,
-                      "EIS": 5
-                    }
-                  },
-                  "index": {
-                    "min": 0,
-                    "max": 16777216,
-                    "type": "int"
-                  }
-                }
-              },
-              "readonly": false,
-              "group": "remove_technique"
-            }
-          },
-          {
-            "_exchange_technique_target": {
-              "description": "Write a technique and queue index to swap with exchange_technique_source",
-              "datainfo": {
-                "type": "struct",
-                "members": {
-                  "name": {
-                    "type": "enum",
-                    "members": {
-                      "none": 0,
-                      "OCV": 1,
-                      "CV": 2,
-                      "CA": 3,
-                      "CP": 4,
-                      "EIS": 5
-                    }
-                  },
-                  "index": {
-                    "min": 0,
-                    "max": 16777216,
-                    "type": "int"
-                  }
-                }
-              },
-              "readonly": false,
-              "group": "exchange_technique"
-            }
-          },
-          {
-            "_exchange_technique_source": {
-              "description": "Technique and queue index to exchange; set before writing exchange_technique_target",
-              "datainfo": {
-                "type": "struct",
-                "members": {
-                  "name": {
-                    "type": "enum",
-                    "members": {
-                      "none": 0,
-                      "OCV": 1,
-                      "CV": 2,
-                      "CA": 3,
-                      "CP": 4,
-                      "EIS": 5
-                    }
-                  },
-                  "index": {
-                    "min": 0,
-                    "max": 16777216,
-                    "type": "int"
-                  }
-                }
-              },
-              "readonly": false,
-              "group": "exchange_technique"
-            }
-          },
-          {
-            "_reload_pending": {
-              "description": "Saved queue changes are waiting for a recorded cycle/technique boundary",
-              "datainfo": {
-                "type": "bool"
-              },
-              "readonly": true,
-              "group": "progress"
-            }
-          },
-          {
-            "_cycle_number": {
-              "description": "Latest recorded cycle number, starting at 1",
-              "datainfo": {
-                "min": 0,
-                "max": 16777216,
-                "type": "int"
-              },
-              "readonly": true,
-              "group": "progress"
-            }
-          },
-          {
-            "_completed_cycles": {
-              "description": "Confirmed completed cycles of the latest recorded technique",
-              "datainfo": {
-                "min": 0,
-                "max": 16777216,
-                "type": "int"
-              },
-              "readonly": true,
-              "group": "progress"
-            }
-          },
-          {
-            "_resume_cycle": {
-              "description": "First cycle after the latest automatic reload; 0 for noncyclic techniques",
-              "datainfo": {
-                "min": 0,
-                "max": 16777216,
-                "type": "int"
-              },
-              "readonly": true,
-              "group": "progress"
-            }
-          },
-          {
-            "_queue_reload_count": {
-              "description": "Number of saved queue revisions applied during this measurement session",
-              "datainfo": {
-                "min": 0,
-                "max": 16777216,
-                "type": "int"
-              },
-              "readonly": true,
-              "group": "progress"
-            }
-          },
-          {
-            "_queue_update_error": {
-              "description": "Latest queue-file monitoring or automatic reload error",
-              "datainfo": {
-                "type": "string"
-              },
-              "readonly": true,
-              "group": "progress"
-            }
-          },
-          {
-            "_technique_config": {
-              "description": "Queue configuration as JSON; use the technique groups to edit and update to stop, reload and start",
-              "datainfo": {
-                "type": "string"
-              },
-              "readonly": true,
-              "group": "settings"
-            }
-          },
-          {
-            "_technique_count": {
-              "description": "Number of techniques in the accepted configuration",
-              "datainfo": {
-                "min": 0,
-                "max": 16777216,
-                "type": "int"
-              },
-              "readonly": true
-            }
-          },
-          {
-            "_technique_index": {
-              "description": "Latest recorded technique position, starting at 1; 0 before data",
-              "datainfo": {
-                "min": 0,
-                "max": 16777216,
-                "type": "int"
-              },
-              "readonly": true,
-              "group": "progress"
-            }
-          },
-          {
-            "_active_technique": {
-              "description": "Technique of the latest recorded data block",
-              "datainfo": {
-                "type": "string"
-              },
-              "readonly": true,
-              "group": "progress"
-            }
-          },
-          {
-            "_hardware_state": {
-              "description": "Hardware channel state from the latest buffer read; independent of remaining recorded data",
-              "datainfo": {
-                "type": "enum",
-                "members": {
-                  "unknown": -1,
-                  "stopped": 0,
-                  "running": 1,
-                  "paused": 2
-                }
-              },
-              "readonly": true,
-              "group": "progress"
-            }
-          },
-          {
-            "_update": {
-              "description": "Stop acquisition, prepare the latest queue file, then start it with go.",
+            "_hold": {
+              "description": "Pause the running item; go resumes it",
               "datainfo": {
                 "type": "command"
+              }
+            }
+          },
+          {
+            "_queue": {
+              "description": "Pending items as JSON array, the running or held item first; members: id, technique, parameters, state",
+              "datainfo": {
+                "type": "string"
+              },
+              "readonly": true
+            }
+          },
+          {
+            "_history": {
+              "description": "Finished runs of the current or latest acquisition (cleared by go) as JSON array; members: sequence, id, technique, parameters, state (done, stopped, failed, interrupted, edited), started, ended (unix time)",
+              "datainfo": {
+                "type": "string"
+              },
+              "readonly": true,
+              "group": "progress"
+            }
+          },
+          {
+            "_queue_length": {
+              "description": "Number of pending items including the running one",
+              "datainfo": {
+                "min": 0,
+                "max": 1000,
+                "type": "int"
+              },
+              "readonly": true
+            }
+          },
+          {
+            "_current_item": {
+              "description": "Id of the running or held item; empty when idle",
+              "datainfo": {
+                "type": "string"
+              },
+              "readonly": true,
+              "group": "progress"
+            }
+          },
+          {
+            "_current_technique": {
+              "description": "Technique of the running or held item",
+              "datainfo": {
+                "type": "string"
+              },
+              "readonly": true,
+              "group": "progress"
+            }
+          },
+          {
+            "_current_sequence": {
+              "description": "Run number of the running item; matches the sequence channel",
+              "datainfo": {
+                "min": 0,
+                "max": 16777216,
+                "type": "int"
+              },
+              "readonly": true,
+              "group": "progress"
+            }
+          },
+          {
+            "_device_synced": {
+              "description": "True when the device holds the pending items as listed in queue",
+              "datainfo": {
+                "type": "bool"
+              },
+              "readonly": true,
+              "group": "progress"
+            }
+          },
+          {
+            "_submit": {
+              "description": "Add a JSON item or array of items at position (-1 appends); return their ids",
+              "datainfo": {
+                "type": "command",
+                "argument": {
+                  "type": "struct",
+                  "members": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "position": {
+                      "min": -1,
+                      "max": 1000,
+                      "type": "int"
+                    }
+                  },
+                  "optional": [
+                    "position"
+                  ]
+                },
+                "result": {
+                  "type": "array",
+                  "minlen": 0,
+                  "maxlen": 1000,
+                  "members": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "_remove": {
+              "description": "Delete pending items by ID. In Frappy GUI, enter one ID per field.",
+              "datainfo": {
+                "type": "command",
+                "argument": {
+                  "type": "array",
+                  "minlen": 1,
+                  "maxlen": 1000,
+                  "members": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "_move": {
+              "description": "Move pending items to position (index after taking them out), keeping their given order",
+              "datainfo": {
+                "type": "command",
+                "argument": {
+                  "type": "struct",
+                  "members": {
+                    "ids": {
+                      "type": "array",
+                      "minlen": 1,
+                      "maxlen": 1000,
+                      "members": {
+                        "type": "string"
+                      }
+                    },
+                    "position": {
+                      "min": 0,
+                      "max": 1000,
+                      "type": "int"
+                    }
+                  },
+                  "optional": []
+                }
+              }
+            }
+          },
+          {
+            "_edit": {
+              "description": "Merge a JSON object of parameters into an item; the running item only if the device supports it\n\nChanging the running item ends its run (history state ``edited``, old\nparameters) and continues the item as a new run with the new parameters,\nso every run number in the sequence channel has one set of parameters.",
+              "datainfo": {
+                "type": "command",
+                "argument": {
+                  "type": "struct",
+                  "members": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "parameters": {
+                      "type": "string"
+                    }
+                  },
+                  "optional": []
+                }
+              }
+            }
+          },
+          {
+            "_clear": {
+              "description": "Delete all pending items; the running item continues",
+              "datainfo": {
+                "type": "command"
+              }
+            }
+          },
+          {
+            "_get_schema": {
+              "description": "Return the JSON schema of a queue item",
+              "datainfo": {
+                "type": "command",
+                "result": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -2171,14 +1994,15 @@
             "height": "125px",
             "info": {
               "params": [
-                "pollinterval"
+                "pollinterval",
+                "_wafer_configuration"
               ],
               "all_params": [
                 "value",
                 "status",
                 "pollinterval",
                 "stop",
-                "_positions_file",
+                "_wafer_configuration",
                 "_scan"
               ],
               "commands": [
@@ -2249,12 +2073,13 @@
                   }
                 },
                 {
-                  "_positions_file": {
-                    "description": "wafer coordinates JSON path",
+                  "_wafer_configuration": {
+                    "description": "Wafer configuration as JSON",
                     "datainfo": {
                       "type": "string"
                     },
-                    "readonly": true
+                    "readonly": false,
+                    "group": "settings"
                   }
                 },
                 {
@@ -2412,7 +2237,7 @@
                 },
                 {
                   "_positions_file": {
-                    "description": "wafer measurement positions JSON",
+                    "description": "wafer configuration JSON path when no storage module is attached",
                     "datainfo": {
                       "type": "string"
                     },
@@ -2877,9 +2702,15 @@
                     "spotDevice": "sim_cell_abstraction_layer_sample_at_measurement_position",
                     "gasDevice": "sim_cell_abstraction_layer_MFC_group_1",
                     "potentiostatDevice": "potentiostat_biologic_SP200"
+                  },
+                  "storageLink": {
+                    "device": "sim_cell_abstraction_layer_storage",
+                    "position": "measurement_position_4"
                   }
                 }
-              }
+              },
+              "selectedSessionSpot": "storage:wafer_001_measurement_position_4",
+              "selectedWaferId": "wafer_001"
             }
           },
           {
@@ -2941,42 +2772,41 @@
       "layout": {
         "devices": [],
         "valveIcons": [],
-        "decorations": [],
-        "plots": [
+        "decorations": [
           {
-            "id": "plot_1_panel",
-            "title": "Potentiostat_measurement",
-            "configName": "Potentiostat_measurement",
-            "xAxisTitle": "",
-            "yAxisTitle": "",
-            "left": "105px",
-            "top": "29px",
-            "width": "769px",
-            "height": "422px",
-            "traces": [
-              "potentiostat_biologic_SP200_potential.value",
-              "potentiostat_biologic_SP200_current.value",
-              "potentiostat_biologic_SP200_frequency.value"
-            ]
+            "id": "deco-1795621061452",
+            "type": "measurement_graph",
+            "left": "42px",
+            "top": "30px",
+            "width": "720px",
+            "height": "478px",
+            "color": "#cccccc",
+            "text": "",
+            "fontFamily": "",
+            "fontSize": "",
+            "lineColor": "",
+            "lineWidth": "",
+            "lineType": "",
+            "rotationDegrees": "0"
           },
           {
-            "id": "plot_2_panel",
-            "title": "Flow plot",
-            "configName": "Flow plot",
-            "xAxisTitle": "",
-            "yAxisTitle": "",
-            "left": "939px",
+            "id": "deco-1795621091219",
+            "type": "measurement_graph",
+            "left": "813px",
             "top": "33px",
-            "width": "700px",
-            "height": "420px",
-            "traces": [
-              "sim_cell_gas_dosing_massflow_contr0.value",
-              "sim_cell_gas_dosing_massflow_contr0.setpoint",
-              "sim_cell_gas_dosing_massflow_contr1.value",
-              "sim_cell_gas_dosing_massflow_contr1.setpoint"
-            ]
+            "width": "720px",
+            "height": "478px",
+            "color": "#cccccc",
+            "text": "",
+            "fontFamily": "",
+            "fontSize": "",
+            "lineColor": "",
+            "lineWidth": "",
+            "lineType": "",
+            "rotationDegrees": "0"
           }
         ],
+        "plots": [],
         "connections": []
       }
     }

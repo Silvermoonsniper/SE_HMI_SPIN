@@ -996,17 +996,17 @@ class ExtendedBackend(Backend):
                 self.log.warning(f'Failed to append NeXus export for {key}: {exc}')
         return safe_value, payload, is_changed
 
-    def get_device_history(self, keys=None, start_ms=None, end_ms=None, limit=10000, offset=0, cursor_timestamp_ms=None, cursor_id=None):
-        """Fetch paged history samples from PostgreSQL with key and time filters."""
+    def get_device_history(self, keys=None, start_ms=None, end_ms=None, limit=10000, offset=0,
+                           cursor_timestamp_ms=None, cursor_id=None, bucket_ms=None):
+        """Fetch paged history or a bounded set of representative points for a graph."""
         self._ensure_runtime_storage()
         clauses = []
         params = []
+        normalized_keys = [str(key).strip() for key in (keys or []) if str(key).strip()]
 
-        if keys:
-            normalized_keys = [str(key).strip() for key in keys if str(key).strip()]
-            if normalized_keys:
-                clauses.append('key = ANY(%s)')
-                params.append(normalized_keys)
+        if normalized_keys:
+            clauses.append('key = ANY(%s)')
+            params.append(normalized_keys)
 
         if start_ms is not None:
             clauses.append('timestamp_ms >= %s')
@@ -1035,7 +1035,43 @@ class ExtendedBackend(Backend):
         '''
         query_params = list(params)
         query_params.append(safe_limit + 1)
-        if not cursor_active and safe_offset:
+        if bucket_ms and normalized_keys and start_ms is not None and end_ms is not None and not cursor_active and not safe_offset:
+            # Keep endpoints and numeric extrema in each time bucket for every sensor.
+            # The preceding row restores each sensor's state at the start of the window.
+            bucket_ms = max(1, int(bucket_ms))
+            query = f'''
+                WITH points AS (
+                    SELECT *, timestamp_ms / %s AS bucket,
+                        CASE WHEN jsonb_typeof(value_json) = 'number' THEN value_json::numeric END AS numeric_value
+                    FROM device_history
+                    {where_clause}
+                ), ranked AS (
+                    SELECT *,
+                        row_number() OVER (by_time ORDER BY timestamp_ms, id) AS first_point,
+                        row_number() OVER (by_time ORDER BY timestamp_ms DESC, id DESC) AS last_point,
+                        row_number() OVER (by_time ORDER BY numeric_value ASC NULLS LAST, timestamp_ms, id) AS min_point,
+                        row_number() OVER (by_time ORDER BY numeric_value DESC NULLS LAST, timestamp_ms, id) AS max_point
+                    FROM points
+                    WINDOW by_time AS (PARTITION BY key, bucket)
+                )
+                SELECT id, key, timestamp_ms, value_json, unit, state, state_str
+                FROM ranked
+                WHERE first_point = 1 OR last_point = 1 OR min_point = 1 OR max_point = 1
+                UNION ALL
+                SELECT preceding.id, preceding.key, preceding.timestamp_ms, preceding.value_json,
+                       preceding.unit, preceding.state, preceding.state_str
+                FROM unnest(%s::text[]) AS sensor(key)
+                CROSS JOIN LATERAL (
+                    SELECT * FROM device_history
+                    WHERE key = sensor.key AND timestamp_ms < %s
+                    ORDER BY timestamp_ms DESC, id DESC
+                    LIMIT 1
+                ) AS preceding
+                ORDER BY timestamp_ms, id
+                LIMIT %s
+            '''
+            query_params = [bucket_ms, *params, list(dict.fromkeys(normalized_keys)), int(start_ms), safe_limit + 1]
+        elif not cursor_active and safe_offset:
             query += '\n            OFFSET %s\n        '
             query_params.append(safe_offset)
 
@@ -1739,6 +1775,7 @@ def _start_flask_api_server_legacy(backend=None):
                 offset=offset,
                 cursor_timestamp_ms=cursor_timestamp_ms,
                 cursor_id=cursor_id,
+                **({'bucket_ms': bucket_ms} if (bucket_ms := request.args.get('bucket_ms', type=int)) is not None else {}),
             )
         else:
             info = _history_db_connection_settings()

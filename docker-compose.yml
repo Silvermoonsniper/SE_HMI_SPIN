@@ -44,6 +44,18 @@ services:
       - ./postgres_data:/app/postgres_data:ro
     environment:
       - PYTHONUNBUFFERED=1
+      - BLUESKY_SERVERS
+      - BLUESKY_USER
+      - BLUESKY_USER_GROUP
+      - BLUESKY_ZMQ_DOCUMENT_ADDRESS
+      - BLUESKY_ZMQ_DOCUMENT_FORMAT
+      - BLUESKY_CONSOLE_TOKEN
+      - QSERVER_ZMQ_CONTROL_ADDRESS
+      - QSERVER_ZMQ_INFO_ADDRESS
+      - QSERVER_ZMQ_PUBLIC_KEY
+      - QSERVER_HOST
+      - REDIS_URL
+      - REDIS_PORT
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=${POSTGRES_PORT:-5432}
       - POSTGRES_DB=${POSTGRES_DB}

@@ -125,9 +125,21 @@ export interface WaferMeasurementSession {
   sources: { spotDevice: string; gasDevice: string; potentiostatDevice: string }
   waferId?: string
   spotValue?: string
-  coordinatesMm?: { x: number; y: number }
-  positionSource?: 'schematic' | 'clicked'
+  coordinatesMm?: { x: number; y: number; z?: number }
+  positionSource?: 'schematic' | 'clicked' | 'storage'
   flowSource?: 'target' | 'measured'
+  storageLink?: { device: string; position: string }
+}
+
+export type MeasurementAxis = 'potential' | 'current' | 'time' | 'argon' | 'nitrogen'
+export type MeasurementLine = 'solid' | 'dash' | 'dot' | 'dashdot'
+
+export interface MeasurementGraphTrace {
+  id: string
+  y: MeasurementAxis
+  color: string
+  line: MeasurementLine
+  hidden?: boolean
 }
 
 export interface LayoutDecorationEntry {
@@ -148,8 +160,10 @@ export interface LayoutDecorationEntry {
   /** Embedded image data so saved layouts remain portable. */
   imageSrc?: string
   imageName?: string
+  measurementGraph?: { x: MeasurementAxis; traces: MeasurementGraphTrace[] }
   waferMeasurement?: {
     spotDevice?: string
+    storageDevice?: string
     gasDevice?: string
     potentiostatDevice?: string
     selectedSpot?: string
@@ -158,6 +172,7 @@ export interface LayoutDecorationEntry {
     waferDiametersMm?: Record<string, number>
     waferDimensionsMm?: Record<string, { length: number; width: number }>
     sessions?: Record<string, WaferMeasurementSession>
+    spotOverrides?: Record<string, { spotLabel?: string; techniqueConfig?: unknown }>
   }
 }
 
