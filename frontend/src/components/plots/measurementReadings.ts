@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
+import { createStore, useStore, type StoreApi } from 'zustand'
 import { api } from '../../api/client'
 import type { DeviceParamsMap, HistorySample, LatestValue, LatestValues, MeasurementAxis } from '../../api/types'
 import { splitKey, useAppStore } from '../../store/appStore'
@@ -35,6 +36,17 @@ export interface MeasurementWindow {
 /** Minutes for a rolling window, or absolute measurement timestamps for a fixed window. */
 export type MeasurementRange = 'all' | number | MeasurementWindow
 
+interface MeasurementGraphView {
+  range: MeasurementRange
+  oldest?: { sourceKey: string; timestamp?: number; failed?: boolean }
+  history?: MeasurementWindow & { sourceKey: string; samples: MeasurementSample[]; failed?: boolean }
+}
+
+export interface MeasurementSession {
+  live: StoreApi<MeasurementSeries>
+  views: Map<string, StoreApi<MeasurementGraphView>>
+}
+
 const CHANNELS: Channel[] = ['potential', 'current', 'argon', 'nitrogen']
 const MAX_SAMPLES = 8000
 const MINUTE_MS = 60_000
@@ -70,9 +82,17 @@ function collectReadings(values: LatestValues, devices: DeviceParamsMap, preferr
   }
 
   for (const key in values) {
-    const payload = values[key]
-    if (/(?:^|\.)(error|disabled)$/i.test(payload.state)) continue
     const { device, param } = splitKey(key)
+    const mainKey = `${device}.value`
+    if (!param && values[mainKey]) continue
+    const source = param ? key : mainKey
+    const main = values[key]
+    const pushed = param === 'value' ? values[device] : undefined
+    // Spin pushes main values under the module key between full SECoP frames.
+    // Keep the parameter key as the source so stored history and live data match.
+    const payload = pushed && (pushed.timestamp_ms ?? -Infinity) > (main.timestamp_ms ?? -Infinity) ? pushed : main
+    const readingUnit = payload.unit || main.unit || ''
+    if (/(?:^|\.)(error|disabled)$/i.test(payload.state)) continue
     const name = [device, devices[device]?.original_name, devices[device]?.module_name].filter(Boolean).join(' ')
     const onLayout = preferred.has(device) || preferred.has(devices[device]?.original_name || '')
     const priority = onLayout ? 20 : 0
@@ -80,21 +100,21 @@ function collectReadings(values: LatestValues, devices: DeviceParamsMap, preferr
     if (detected === 'potential' || detected === 'current') {
       const value = scalar(payload.value)
       const unit = detected === 'potential' ? 'V' : 'A'
-      if (value !== undefined) offer(detected, payload, baseElectricalValue(value, payload.unit?.trim(), detected), unit, key,
+      if (value !== undefined) offer(detected, payload, baseElectricalValue(value, readingUnit.trim(), detected), unit, source,
         priority + (/potentiostat|biologic/i.test(name) ? 4 : 1))
     }
-    if (param === 'value' || /(?:^|_)flow$/i.test(param)) {
+    if (!param || param === 'value' || /(?:^|_)flow$/i.test(param)) {
       const gas = gasKind(values[`${device}._gastype`]?.value) || gasKind(values[`${device}.gas_type`]?.value)
       const named = /(?:^|[_. -])(?:argon(?:[_. -]flow)?|ar[_. -]flow)(?:[_. -]|$)/i.test(key) ? 'argon'
         : /(?:^|[_. -])(?:nitrogen(?:[_. -]flow)?|n2[_. -]flow)(?:[_. -]|$)/i.test(key) ? 'nitrogen' : undefined
-      const measuredFlow = /mass.?flow|mfc|flow/i.test(name) || /(?:l[n]?\/(?:min|s)|sccm|slm)/i.test(payload.unit)
+      const measuredFlow = /mass.?flow|mfc|flow/i.test(name) || /(?:l[n]?\/(?:min|s)|sccm|slm)/i.test(readingUnit)
       const channel = gas && measuredFlow ? gas : named
-      if (channel) offer(channel, payload, scalar(payload.value), payload.unit, key, priority + (gas ? 5 : 3))
+      if (channel) offer(channel, payload, scalar(payload.value), readingUnit, source, priority + (gas ? 5 : 3))
 
-      if (param === 'value' && (typeof payload.value === 'object' || (typeof payload.value === 'string' && payload.value.startsWith('{')))) {
-        const group = gasFlowReadings(devices, values, device)
-        offer('argon', payload, group.argon, group.unit, key, priority + 2)
-        offer('nitrogen', payload, group.nitrogen, group.unit, key, priority + 2)
+      if ((!param || param === 'value') && (typeof payload.value === 'object' || (typeof payload.value === 'string' && payload.value.startsWith('{')))) {
+        const group = gasFlowReadings(devices, values, device, 'value', payload)
+        offer('argon', payload, group.argon, group.unit, source, priority + 2)
+        offer('nitrogen', payload, group.nitrogen, group.unit, source, priority + 2)
       }
     }
   }
@@ -102,6 +122,18 @@ function collectReadings(values: LatestValues, devices: DeviceParamsMap, preferr
 }
 
 const EMPTY_SERIES: MeasurementSeries = { start: null, samples: [], latest: {} }
+
+export function createMeasurementSession(): MeasurementSession {
+  return { live: createStore<MeasurementSeries>(() => EMPTY_SERIES), views: new Map() }
+}
+
+export function measurementGraphView(session: MeasurementSession, key: string) {
+  const cached = session.views.get(key)
+  if (cached) return cached
+  const view = createStore<MeasurementGraphView>(() => ({ range: 20 }))
+  session.views.set(key, view)
+  return view
+}
 
 function changedChannels(next: Observations, previous: Observations) {
   return CHANNELS.filter((channel) => {
@@ -120,17 +152,21 @@ function snapshot(observations: Observations): Readings {
   return readings
 }
 
-/** Capture the app's live readings, including frame timestamps, while the graph is mounted. */
-export function useMeasurementSeries(preferredDevices: readonly string[]) {
-  const [series, setSeries] = useState<MeasurementSeries>(EMPTY_SERIES)
-
+/** Record live measurements for the open layout, including while its plots are hidden. */
+export function useMeasurementCapture(session: MeasurementSession, preferredDevices: readonly string[], enabled: boolean) {
   useEffect(() => {
+    if (!enabled) return
     const preferred = new Set(preferredDevices)
+    const previous = session.live.getState()
     let observations: Observations = {}
-    let latest: Readings = {}
-    let start: number | null = null
+    let { start, latest } = previous
     let timer: number | undefined
-    const samples: MeasurementSample[] = []
+    const samples = previous.samples.slice()
+
+    const publish = () => {
+      timer = undefined
+      session.live.setState({ start, latest, samples: samples.slice() })
+    }
 
     function capture(values: LatestValues, devices: DeviceParamsMap) {
       const next = collectReadings(values, devices, preferred)
@@ -149,10 +185,7 @@ export function useMeasurementSeries(preferredDevices: readonly string[]) {
         samples.push({ timestamp, readings, changed })
         if (samples.length > MAX_SAMPLES) samples.splice(0, Math.floor(MAX_SAMPLES / 10))
       }
-      if (timer === undefined) timer = window.setTimeout(() => {
-        timer = undefined
-        setSeries({ start, latest, samples: samples.slice() })
-      }, 125)
+      if (timer === undefined) timer = window.setTimeout(publish, 50)
     }
 
     const current = useAppStore.getState()
@@ -162,10 +195,14 @@ export function useMeasurementSeries(preferredDevices: readonly string[]) {
         capture(state.latestValues, state.deviceParams ?? {})
       }
     })
-    return () => { unsubscribe(); window.clearTimeout(timer) }
-  }, [preferredDevices])
-
-  return series
+    return () => {
+      unsubscribe()
+      if (timer !== undefined) {
+        window.clearTimeout(timer)
+        publish()
+      }
+    }
+  }, [session, preferredDevices, enabled])
 }
 
 function keysForReadings(latest: Readings) {
@@ -213,23 +250,25 @@ function replayHistory(rows: Record<string, HistorySample[]>, gasKeys: string[],
   return result
 }
 
-export function useMeasurementHistory(live: MeasurementSeries, range: MeasurementRange, preferredDevices: readonly string[]) {
+export function useMeasurementHistory(live: MeasurementSeries, range: MeasurementRange, preferredDevices: readonly string[],
+  view: StoreApi<MeasurementGraphView>) {
   const sourceKey = keysForReadings(live.latest)
   const { sources, gasKeys } = useMemo(() => JSON.parse(sourceKey) as { sources: string[]; gasKeys: string[] }, [sourceKey])
-  const [oldest, setOldest] = useState<{ sourceKey: string; timestamp?: number; failed?: boolean }>()
-  const [history, setHistory] = useState<{ sourceKey: string; samples: MeasurementSample[]; failed?: boolean }>()
+  const oldest = useStore(view, (state) => state.oldest)
+  const history = useStore(view, (state) => state.history)
 
   useEffect(() => {
-    if (!sources.length) return
+    const cached = view.getState().oldest
+    if (!sources.length || (cached?.sourceKey === sourceKey && !cached.failed)) return
     const controller = new AbortController()
-    api.deviceHistory({ keys: sources, limit: 1 }, controller.signal).then(({ samples }) => {
+    api.deviceHistory({ keys: sources, limit: 1, includeLive: true }, controller.signal).then(({ samples }) => {
       const first = Object.values(samples ?? {}).flat()[0]
-      setOldest({ sourceKey, timestamp: first?.timestamp_ms })
+      if (!controller.signal.aborted) view.setState({ oldest: { sourceKey, timestamp: first?.timestamp_ms } })
     }).catch(() => {
-      if (!controller.signal.aborted) setOldest({ sourceKey, failed: true })
+      if (!controller.signal.aborted) view.setState({ oldest: { sourceKey, failed: true } })
     })
     return () => controller.abort()
-  }, [sourceKey, sources])
+  }, [sourceKey, sources, view])
 
   const liveStart = live.samples[0]?.timestamp
   const liveEnd = live.samples[live.samples.length - 1]?.timestamp
@@ -249,19 +288,23 @@ export function useMeasurementHistory(live: MeasurementSeries, range: Measuremen
 
   useEffect(() => {
     if (queryStart === undefined || historyEnd === undefined) return
+    const cached = view.getState().history
+    if (cached?.sourceKey === sourceKey && !cached.failed && cached.start === queryStart && cached.end === historyEnd) return
     const controller = new AbortController()
     const timer = globalThis.setTimeout(() => {
       const bucketMs = Math.max(1, Math.ceil((historyEnd - queryStart) / HISTORY_BUCKETS))
-      api.deviceHistory({ keys: [...sources, ...gasKeys], startMs: queryStart, endMs: historyEnd, bucketMs, limit: 16050 }, controller.signal)
+      api.deviceHistory({ keys: [...sources, ...gasKeys], startMs: queryStart, endMs: historyEnd, bucketMs, limit: 16050, includeLive: true }, controller.signal)
         .then(({ samples }) => {
           if (controller.signal.aborted) return
-          setHistory({ sourceKey, samples: replayHistory(samples ?? {}, gasKeys, preferredDevices, queryStart, historyEnd) })
+          view.setState({ history: { sourceKey, start: queryStart, end: historyEnd,
+            samples: replayHistory(samples ?? {}, gasKeys, preferredDevices, queryStart, historyEnd) } })
         }).catch(() => {
-          if (!controller.signal.aborted) setHistory({ sourceKey, samples: [], failed: true })
+          if (!controller.signal.aborted) view.setState({ history: { sourceKey, start: queryStart, end: historyEnd,
+            samples: cached?.sourceKey === sourceKey ? cached.samples : [], failed: true } })
         })
     }, fixed ? 250 : 0)
     return () => { globalThis.clearTimeout(timer); controller.abort() }
-  }, [sourceKey, sources, gasKeys, queryStart, historyEnd, preferredDevices, fixed])
+  }, [sourceKey, sources, gasKeys, queryStart, historyEnd, preferredDevices, fixed, view])
 
   const archived = needsHistory && history?.sourceKey === sourceKey ? history : undefined
   const series = useMemo(() => ({
@@ -284,8 +327,18 @@ export function measurementPoints(series: MeasurementSeries, xAxis: MeasurementA
     const latest = series.latest[axis]
     if (reading?.source === latest?.source && reading?.unit === latest?.unit) return reading?.value
   }
-  for (const sample of series.samples) {
-    if (window && (sample.timestamp < window.start || sample.timestamp > window.end)) continue
+  let first = 0
+  let last = series.samples.length
+  if (window) {
+    while (first < last) {
+      const middle = Math.floor((first + last) / 2)
+      if (series.samples[middle].timestamp < window.start) first = middle + 1
+      else last = middle
+    }
+  }
+  for (let index = first; index < series.samples.length; index += 1) {
+    const sample = series.samples[index]
+    if (window && sample.timestamp > window.end) break
     if (xAxis !== 'time' && yAxis !== 'time' && !sample.changed.includes(xAxis) && !sample.changed.includes(yAxis)) continue
     if (xAxis === 'time' && yAxis !== 'time' && !sample.changed.includes(yAxis)) continue
     if (yAxis === 'time' && xAxis !== 'time' && !sample.changed.includes(xAxis)) continue

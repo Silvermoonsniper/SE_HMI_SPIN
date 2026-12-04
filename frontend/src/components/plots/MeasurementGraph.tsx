@@ -1,30 +1,33 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { useStore } from 'zustand'
 import type { LayoutDecorationEntry, MeasurementAxis, MeasurementGraphTrace, MeasurementLine } from '../../api/types'
 import { useAppStore } from '../../store/appStore'
 import { useEditorStore } from '../../store/editorStore'
 import { useCanvasDrag, type GeometryResult } from '../editor/useCanvasDrag'
 import { MeasurementGraphPlot } from './MeasurementGraphPlot'
 import { MeasurementRangeControls } from './MeasurementRangeControls'
-import { MEASUREMENT_AXES, measurementAxisTitle, useMeasurementHistory, useMeasurementSeries, type MeasurementRange } from './measurementReadings'
+import { MEASUREMENT_AXES, measurementAxisTitle, measurementGraphView, useMeasurementHistory, type MeasurementSession } from './measurementReadings'
 import '../../styles/measurement-graph.css'
 
 const COLORS = ['#2563cc', '#c43d69', '#087f76', '#956217', '#6d4ac9', '#b4472a']
 const AXES = Object.entries(MEASUREMENT_AXES) as [MeasurementAxis, string][]
 const LINE_OPTIONS: [MeasurementLine, string][] = [['solid', 'Solid'], ['dash', 'Dashed'], ['dot', 'Dotted'], ['dashdot', 'Dash-dot']]
 const DEFAULT_GRAPH: NonNullable<LayoutDecorationEntry['measurementGraph']> = {
-  x: 'time', traces: [{ id: 'measurement-1', y: 'potential', color: COLORS[0], line: 'solid' }],
+  x: 'time', traces: [{ id: 'measurement-1', y: 'potential', color: COLORS[0], line: 'dot' }],
 }
 
 interface Props {
   decoration: LayoutDecorationEntry
   isConfigure: boolean
   preferredDevices: readonly string[]
+  session: MeasurementSession
+  viewKey: string
   onRemove: (id: string) => void
   onGeometryChange: (id: string, geometry: GeometryResult) => void
 }
 
-export function MeasurementGraph({ decoration, isConfigure, preferredDevices, onRemove, onGeometryChange }: Props) {
+export function MeasurementGraph({ decoration, isConfigure, preferredDevices, session, viewKey, onRemove, onGeometryChange }: Props) {
   const ref = useRef<HTMLElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const returnFocus = useRef<HTMLElement | null>(null)
@@ -34,9 +37,10 @@ export function MeasurementGraph({ decoration, isConfigure, preferredDevices, on
   const selected = useEditorStore((state) => state.selectedId === decoration.id)
   const select = useEditorStore((state) => state.setSelected)
   const online = useAppStore((state) => state.wsConnected)
-  const live = useMeasurementSeries(preferredDevices)
-  const [range, setRange] = useState<MeasurementRange>(20)
-  const { series, bounds, window: timeWindow, historyUnavailable } = useMeasurementHistory(live, range, preferredDevices)
+  const live = useStore(session.live)
+  const view = useMemo(() => measurementGraphView(session, viewKey), [session, viewKey])
+  const range = useStore(view, (state) => state.range)
+  const { series, bounds, window: timeWindow, historyUnavailable } = useMeasurementHistory(live, range, preferredDevices, view)
   const { x, traces } = decoration.measurementGraph || DEFAULT_GRAPH
   const [selectedTrace, setSelectedTrace] = useState(traces[0]?.id)
   const [menu, setMenu] = useState<{ trace: string; left: number; top: number } | null>(null)
@@ -83,7 +87,7 @@ export function MeasurementGraph({ decoration, isConfigure, preferredDevices, on
     let traceId: string
     do { traceId = `measurement-${nextTrace.current++}` } while (traces.some((trace) => trace.id === traceId))
     const color = COLORS.find((value) => traces.every((trace) => trace.color !== value)) ?? COLORS[traces.length % COLORS.length]
-    update(decoration.id, { measurementGraph: { x, traces: [...traces, { id: traceId, y, color, line: 'solid' }] } })
+    update(decoration.id, { measurementGraph: { x, traces: [...traces, { id: traceId, y, color, line: 'dot' }] } })
     setSelectedTrace(traceId)
   }
 
@@ -120,7 +124,10 @@ export function MeasurementGraph({ decoration, isConfigure, preferredDevices, on
         <h3>Measurement graph</h3>
       </div>
       <span className="measurement-graph-status" data-live={online}><span aria-hidden="true" />{online ? 'Live' : 'Offline'}</span>
-      {isConfigure && <button type="button" className="measurement-graph-remove" aria-label="Remove graph" onClick={() => onRemove(decoration.id)}>×</button>}
+      {isConfigure && <button type="button" className="measurement-graph-remove" aria-label="Remove graph" onClick={() => {
+        session.views.delete(viewKey)
+        onRemove(decoration.id)
+      }}>×</button>}
     </header>
     <div className="measurement-graph-controls">
       <div className="measurement-graph-field"><label htmlFor={`${id}-x`}>X axis</label>
@@ -148,20 +155,21 @@ export function MeasurementGraph({ decoration, isConfigure, preferredDevices, on
           const rect = event.currentTarget.getBoundingClientRect()
           openStyle(trace.id, rect.left, rect.bottom + 4)
         }}>
-        <span aria-hidden="true" className={`measurement-graph-sample ${trace.line}`} style={{ '--trace-color': trace.color } as React.CSSProperties} />
+        <span aria-hidden="true" className={`measurement-graph-sample ${trace.line ?? 'dot'}`} style={{ '--trace-color': trace.color } as React.CSSProperties} />
         <span>{traceName(trace)}</span>
       </button>)}
     </div>
     <MeasurementGraphPlot x={x} traces={traces} series={series} window={timeWindow}
       rangeRevision={typeof range === 'object' ? `${range.start}:${range.end}` : String(range)} onStyle={openStyle} />
-    <MeasurementRangeControls range={range} bounds={bounds} window={timeWindow} onChange={setRange} historyUnavailable={historyUnavailable} />
+    <MeasurementRangeControls range={range} bounds={bounds} window={timeWindow} onChange={(range) => view.setState({ range })}
+      historyUnavailable={historyUnavailable} />
     <div className="resize-handle measurement-graph-resize" aria-hidden="true" />
     {styled && menu && createPortal(<div ref={menuRef} className="measurement-graph-menu" role="dialog" aria-label="Trace style"
       style={{ left: menu.left, top: menu.top }} onContextMenu={(event) => event.preventDefault()}>
       <strong>{traceName(styled)}</strong>
       <label>Trace color<input type="color" value={styled.color} onChange={(event) => updateTrace(styled.id, { color: event.target.value })} /></label>
       <div className="measurement-graph-menu-field"><label htmlFor={`${id}-line`}>Line type</label>
-        <select id={`${id}-line`} value={styled.line} onChange={(event) => updateTrace(styled.id, { line: event.target.value as MeasurementLine })}>
+        <select id={`${id}-line`} value={styled.line ?? 'dot'} onChange={(event) => updateTrace(styled.id, { line: event.target.value as MeasurementLine })}>
           {LINE_OPTIONS.map(([line, label]) => <option key={line} value={line}>{label}</option>)}
         </select></div>
       <button type="button" disabled={traces.length <= 1} onClick={() => {

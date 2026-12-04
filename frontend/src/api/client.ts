@@ -120,6 +120,7 @@ export const api = {
     cursorTimestampMs?: number
     cursorId?: number
     bucketMs?: number
+    includeLive?: boolean
   }, signal?: AbortSignal) => {
     const search = new URLSearchParams()
     if (params.keys?.length) search.set('keys', params.keys.join(','))
@@ -130,6 +131,7 @@ export const api = {
     if (params.cursorTimestampMs != null) search.set('cursor_timestamp_ms', String(params.cursorTimestampMs))
     if (params.cursorId != null) search.set('cursor_id', String(params.cursorId))
     if (params.bucketMs != null) search.set('bucket_ms', String(params.bucketMs))
+    if (params.includeLive) search.set('include_live', 'true')
     return getJson<DeviceHistoryResponse>(`/api/device_history?${search.toString()}`, signal)
   },
   deviceHistoryStats: () => getJson<DeviceHistoryStats>('/api/device_history/stats'),

@@ -1,5 +1,5 @@
 import { api } from '../../api/client'
-import type { DeviceInfo, DeviceParamsMap, LatestValues, ParamDataInfo } from '../../api/types'
+import type { DeviceInfo, DeviceParamsMap, LatestValue, LatestValues, ParamDataInfo } from '../../api/types'
 import { useAppStore } from '../../store/appStore'
 import { getParamInfoMap, resolveDeviceAddr } from './deviceUtils'
 
@@ -283,15 +283,16 @@ function techniqueSelector(info: DeviceInfo | undefined, parameter: string, tech
 }
 
 /** Resolve the individual gas flows from the group's measured composition and total flow. */
-export function gasFlowReadings(devices: DeviceParamsMap, values: LatestValues, device: string, parameter: 'value' | 'target' = 'value') {
-  const reading = parseValue(values[`${device}.${parameter}`]?.value)
+export function gasFlowReadings(devices: DeviceParamsMap, values: LatestValues, device: string, parameter: 'value' | 'target' = 'value',
+  payload: LatestValue | undefined = values[`${device}.${parameter}`]) {
+  const reading = parseValue(payload?.value)
   const group = reading && typeof reading === 'object' && !Array.isArray(reading)
     ? reading as { gas_list?: unknown; composition?: unknown; total_flow?: unknown } : {}
   const gases = Array.isArray(group.gas_list) ? group.gas_list : []
   const composition = Array.isArray(group.composition) ? group.composition : []
   const members = parameterInfo(devices[device], parameter)?.datainfo?.members as Record<string, unknown> | undefined
   const totalFlowInfo = members?.total_flow as ParamDataInfo | undefined
-  const unit = totalFlowInfo?.unit || values[`${device}.${parameter}`]?.unit || ''
+  const unit = totalFlowInfo?.unit || payload?.unit || ''
   const flow = (aliases: string[]) => {
     const index = gases.findIndex((gas) => aliases.includes(String(gas).trim().toLowerCase()))
     const percent = composition[index]

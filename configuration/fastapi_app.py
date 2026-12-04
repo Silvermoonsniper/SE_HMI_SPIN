@@ -263,6 +263,7 @@ def create_app(backend=None):
         cursor_timestamp_ms = _parse_int(params.get('cursor_timestamp_ms'))
         cursor_id = _parse_int(params.get('cursor_id'))
         bucket_ms = _parse_int(params.get('bucket_ms'))
+        include_live = params.get('include_live') == 'true'
 
         if backend and hasattr(backend, 'get_device_history'):
             payload = backend.get_device_history(
@@ -274,6 +275,7 @@ def create_app(backend=None):
                 cursor_timestamp_ms=cursor_timestamp_ms,
                 cursor_id=cursor_id,
                 **({'bucket_ms': bucket_ms} if bucket_ms is not None else {}),
+                **({'include_live': True} if include_live else {}),
             )
         else:
             info = _history_db_connection_settings()
@@ -428,7 +430,7 @@ def create_app(backend=None):
             return _error(str(exc), 500)
 
     # ------------------------------------------------------------------
-    # CSV data saving APIs
+    # Data saving APIs
     # ------------------------------------------------------------------
 
     @app.get('/api/data_saving/status')
@@ -482,7 +484,7 @@ def create_app(backend=None):
 
     @app.post('/api/data_saving/start')
     def api_data_saving_start(payload: Optional[Dict[str, Any]] = Body(None)):
-        """Start periodic CSV data saving and optional paired NeXus export."""
+        """Start PostgreSQL recording, CSV saving, and optional paired NeXus export."""
         try:
             if not backend:
                 return _error('backend unavailable', 500)
@@ -492,20 +494,12 @@ def create_app(backend=None):
             file_name = data.get('file_name')
             interval_seconds = _parse_positive_float(data.get('interval_seconds', 10), 10)
             save_nexus = bool(data.get('save_nexus', True))
-            file_path = backend._csv_data_saver.start(
+            file_path, nexus_file_path = backend._csv_data_saver.start(
                 directory=directory,
                 file_name=file_name,
                 interval_seconds=interval_seconds,
+                save_nexus=save_nexus,
             )
-            nexus_file_path = None
-            if save_nexus:
-                base_name = os.path.splitext(os.path.basename(str(file_name or '').strip() or 'data_export'))[0]
-                nexus_file_name = f'{base_name}.nxs'
-                nexus_file_path = backend._nexus_exporter.start(
-                    run_name=base_name,
-                    directory=directory,
-                    file_name=nexus_file_name,
-                )
             status = backend._csv_data_saver.status()
             status['nexus'] = backend._nexus_exporter.status()
             return {'status': 'ok', 'file_path': file_path, 'nexus_file_path': nexus_file_path, 'export': status}

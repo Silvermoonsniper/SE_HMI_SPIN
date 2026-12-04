@@ -34,6 +34,7 @@ import { useCanvasClipboard } from '../components/editor/useCanvasClipboard'
 import { ValveIconMenus } from '../components/editor/ValveIconMenus'
 import { PlotPanel, layoutPlotGeometry } from '../components/plots/PlotPanel'
 import { MeasurementGraph } from '../components/plots/MeasurementGraph'
+import { createMeasurementSession, useMeasurementCapture } from '../components/plots/measurementReadings'
 import { PlotConfigWindow, type PlotPlacement } from '../components/plots/PlotConfigWindow'
 import { openPlotWindow } from '../components/plots/openPlotWindow'
 import { usePlotStore, layoutPlotToConfig, refreshSavedPlotNames } from '../store/plotStore'
@@ -84,8 +85,13 @@ export default function SystemPage() {
   const [blueskyPage, setBlueskyPage] = useState<'unopened' | 'active' | 'hidden'>('unopened')
   const blueskyActive = blueskyPage === 'active'
   const mainPageRef = useRef(layoutCanvas())
-  const graphDevices = useMemo(() => [mainPageRef.current, layout, ...pages.map((page) => page.layout)]
-    .flatMap((canvas) => canvas?.devices?.flatMap((device) => [device.deviceKey, device.logicalName, device.device].filter((key): key is string => Boolean(key))) ?? []), [layout, pages])
+  const canvases = useMemo(() => [mainPageRef.current, layout, ...pages.map((page) => page.layout)], [layout, pages])
+  // Switching canvases rebuilds their layout objects, even when the set of devices is unchanged.
+  const graphDeviceKey = useMemo(() => JSON.stringify([...new Set(canvases.flatMap((canvas) =>
+    (canvas?.devices ?? []).flatMap((device) => [device.deviceKey, device.logicalName, device.device].filter((key): key is string => Boolean(key))),
+  ))].sort()), [canvases])
+  const graphDevices = useMemo(() => JSON.parse(graphDeviceKey) as string[], [graphDeviceKey])
+  const [measurementSession, setMeasurementSession] = useState(createMeasurementSession)
   const loadedLayoutNameRef = useRef<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [guiMode, setGuiMode] = useState(!isConfigure)
@@ -98,6 +104,13 @@ export default function SystemPage() {
   // Editor (configure mode) state
   const editorZoom = useEditorStore((s) => s.zoom)
   const editorDecorations = useEditorStore((s) => s.decorations)
+  const editorLayoutRef = useRef<LayoutData | null>(null)
+  // On a tab switch the editor store still contains the outgoing canvas until it is seeded below.
+  const activeDecorations = editorLayoutRef.current === layout ? editorDecorations : layout.decorations ?? []
+  const hasMeasurementGraph = activeDecorations.some((decoration) => decoration.type === 'measurement_graph')
+    || (activePageId !== MAIN_PAGE_ID && mainPageRef.current.decorations?.some((decoration) => decoration.type === 'measurement_graph'))
+    || pages.some((page) => page.id !== activePageId && page.layout?.decorations?.some((decoration) => decoration.type === 'measurement_graph'))
+  useMeasurementCapture(measurementSession, graphDevices, hasMeasurementGraph)
   const editorConnections = useEditorStore((s) => s.connections)
   const editorValveIcons = useEditorStore((s) => s.valveIcons)
   const deviceGeometry = useEditorStore((s) => s.deviceGeometry)
@@ -122,6 +135,7 @@ export default function SystemPage() {
   const imagePositionRef = useRef({ left: 100, top: 100 })
 
   const openLayoutDocument = useCallback((document: LayoutData) => {
+    setMeasurementSession(createMeasurementSession())
     hydrateDeviceMetadataFromLayout(document)
     const main = layoutCanvas(document)
     mainPageRef.current = main
@@ -202,6 +216,7 @@ export default function SystemPage() {
       deviceGeo[id] = { left: parsePx(d.left) ?? 20, top: parsePx(d.top) ?? 20, width: parsePx(d.width), height: parsePx(d.height) }
     })
     // deviceGeometry must fully replace (clear first).
+    editorLayoutRef.current = layout
     clearEditor()
     useEditorStore.setState({ deviceGeometry: deviceGeo })
     useEditorStore.setState({
@@ -996,11 +1011,12 @@ export default function SystemPage() {
                 }}
               />
             ))}
-            {editorDecorations.map((deco) => (
+            {activeDecorations.map((deco) => (
               deco.type === 'wafer_measurement_tab'
                 ? <WaferMeasurementTab key={deco.id} decoration={deco} isConfigure={isConfigure} onGeometryChange={(id, geo) => setDeviceGeometry(id, geo)} onSaveSession={persistWaferSession} />
                 : deco.type === 'measurement_graph'
                   ? <MeasurementGraph key={deco.id} decoration={deco} isConfigure={isConfigure} preferredDevices={graphDevices}
+                    session={measurementSession} viewKey={JSON.stringify([activePageId, deco.id])}
                     onRemove={removeElement} onGeometryChange={(id, geo) => setDeviceGeometry(id, geo)} />
                   : <DecorationBox key={deco.id} decoration={deco} isConfigure={isConfigure} onGeometryChange={(id, geo) => setDeviceGeometry(id, geo)} />
             ))}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import Plotly from 'plotly.js-dist-min'
 import type { Data, Layout, LayoutAxis } from 'plotly.js'
 import type { MeasurementAxis, MeasurementGraphTrace } from '../../api/types'
@@ -22,7 +22,7 @@ function graphFigure(xAxis: MeasurementAxis, traces: MeasurementGraphTrace[], se
     return {
       uid: trace.id, type: 'scatter', mode: x.length < 2 ? 'markers' : 'lines', name,
       x, y, visible: !trace.hidden, yaxis: index <= 0 ? 'y' : `y${index + 1}`,
-      line: { color: trace.color, width: 2.5, dash: trace.line }, marker: { color: trace.color, size: 8 },
+      line: { color: trace.color, width: 2.5, dash: trace.line ?? 'dot' }, marker: { color: trace.color, size: 8 },
       hovertemplate: `${xTitle}: %{x:.5g}<br>${name}: %{y:.5g}<extra></extra>`,
     } as Data
   })
@@ -83,40 +83,68 @@ export function MeasurementGraphPlot({ x, traces, series, window, rangeRevision,
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const queue = useRef(Promise.resolve())
+  const pendingFigure = useRef<ReturnType<typeof graphFigure> | null>(null)
+  const pendingResize = useRef(false)
+  const frame = useRef<number | null>(null)
+  const drawing = useRef(false)
   const ready = useRef(false)
   const [error, setError] = useState(false)
   const figure = useMemo(() => graphFigure(x, traces, series, window, rangeRevision), [x, traces, series, window, rangeRevision])
+
+  const schedule = useCallback(function scheduleDraw(element: HTMLDivElement) {
+    if (frame.current !== null || drawing.current) return
+    frame.current = globalThis.requestAnimationFrame(() => {
+      frame.current = null
+      drawing.current = true
+      queue.current = queue.current.then(async () => {
+        const next = pendingFigure.current
+        const resize = pendingResize.current
+        pendingFigure.current = null
+        pendingResize.current = false
+        if (!element.isConnected) return
+        if (next) {
+          await Plotly.react(element, next.data, next.layout, {
+            displaylogo: false, responsive: true, modeBarButtonsToRemove: ['lasso2d', 'select2d'],
+          })
+          if (element.isConnected) { ready.current = true; setError(false) }
+        }
+        if (resize && ready.current && element.isConnected) {
+          try { await Plotly.Plots.resize(element) } catch { /* The chart may have been hidden during resize. */ }
+        }
+      }).catch(() => { if (element.isConnected) setError(true) }).finally(() => {
+        drawing.current = false
+        // A redraw always uses the latest figure, including samples accumulated while drawing.
+        if (element.isConnected && (pendingFigure.current || pendingResize.current)) scheduleDraw(element)
+      })
+    })
+  }, [])
 
   useEffect(() => {
     const element = ref.current
     if (!element) return
     const observer = new ResizeObserver(() => {
       if (!ready.current || !element.clientWidth || !element.clientHeight) return
-      queue.current = queue.current.then(async () => {
-        if (ready.current && element.isConnected) await Plotly.Plots.resize(element)
-      }).catch(() => undefined)
+      pendingResize.current = true
+      schedule(element)
     })
     observer.observe(element)
     return () => {
       observer.disconnect()
       ready.current = false
-      queue.current = queue.current.then(() => { Plotly.purge(element) })
+      pendingFigure.current = null
+      pendingResize.current = false
+      if (frame.current !== null) globalThis.cancelAnimationFrame(frame.current)
+      frame.current = null
+      queue.current = queue.current.then(() => { Plotly.purge(element) }).catch(() => undefined)
     }
-  }, [])
+  }, [schedule])
 
   useEffect(() => {
     const element = ref.current
     if (!element) return
-    let cancelled = false
-    queue.current = queue.current.then(async () => {
-      if (cancelled || !element.isConnected) return
-      await Plotly.react(element, figure.data, figure.layout, {
-        displaylogo: false, responsive: true, modeBarButtonsToRemove: ['lasso2d', 'select2d'],
-      })
-      if (!cancelled) { ready.current = true; setError(false) }
-    }).catch(() => { if (!cancelled) setError(true) })
-    return () => { cancelled = true }
-  }, [figure])
+    pendingFigure.current = figure
+    schedule(element)
+  }, [figure, schedule])
 
   function rightClick(event: MouseEvent<HTMLDivElement>) {
     if (!ref.current || event.button !== 2) return
