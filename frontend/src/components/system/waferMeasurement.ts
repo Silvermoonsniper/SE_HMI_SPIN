@@ -1,5 +1,7 @@
-import type { DeviceInfo, DeviceParamsMap, LatestValues, ParamDataInfo } from '../../api/types'
-import { getParamInfoMap } from './deviceUtils'
+import { api } from '../../api/client'
+import type { DeviceInfo, DeviceParamsMap, LatestValue, LatestValues, ParamDataInfo } from '../../api/types'
+import { useAppStore } from '../../store/appStore'
+import { getParamInfoMap, resolveDeviceAddr } from './deviceUtils'
 
 export interface MeasurementSpot {
   label: string
@@ -10,6 +12,37 @@ export interface MeasurementSpot {
 
 export function parameterInfo(info: DeviceInfo | undefined, param: string) {
   return getParamInfoMap(info)[param] ?? info?.accessibles?.[param]
+}
+
+function accessibleName(info: DeviceInfo | undefined, name: string) {
+  return [`_${name}`, name].find((param) => info?.all_params?.includes(param)
+    || info?.commands?.includes(param) || !!parameterInfo(info, param))
+}
+
+export const waferConfigurationParameter = (info: DeviceInfo | undefined) => accessibleName(info, 'wafer_configuration')
+
+export function techniqueParameters(info: DeviceInfo | undefined, values?: LatestValues, device = '') {
+  const parameter = (name: string) => [`_${name}`, name].find((param) => values?.[`${device}.${param}`] !== undefined)
+    ?? accessibleName(info, name)
+  const queue = parameter('queue')
+  return queue
+    ? { queue, active: parameter('current_technique'), usesIds: true }
+    : { queue: parameter('technique_config'), active: parameter('active_technique'), usesIds: false }
+}
+
+export function resolvePotentiostat(preferred: string | undefined, described: string[], values: LatestValues) {
+  const has = (device: string, param: string) => !!(values[`${device}._${param}`] ?? values[`${device}.${param}`])
+  const hasPotentiostatQueue = (device: string) => has(device, 'technique_config') || (has(device, 'queue')
+    && (described.includes(device) || has(device, 'current_technique') || /potentiostat|biologic/i.test(device)))
+  if (preferred && described.includes(preferred)) return preferred
+  if (preferred && hasPotentiostatQueue(preferred)) return preferred
+  const describedWithReadings = described.find(hasPotentiostatQueue)
+  if (describedWithReadings) return describedWithReadings
+  for (const key of Object.keys(values)) {
+    const device = key.match(/^(.+)\._?(?:queue|technique_config)$/)?.[1]
+    if (device && hasPotentiostatQueue(device)) return device
+  }
+  return described[0] ?? ''
 }
 
 export function measurementSpots(info: DeviceInfo | undefined, livePositions: unknown[] = []): MeasurementSpot[] {
@@ -37,17 +70,67 @@ export function waferSourceOptions(devices: DeviceParamsMap) {
       /measurement_(position|spot)/i.test(spot.label),
     ) || (/measurement.*(position|spot)|wafer/i.test(`${name} ${info.module_name ?? ''} ${info.original_name ?? ''}`)
       && (parameterInfo(info, 'target')?.datainfo?.type === 'string' || measurementSpots(info).length > 0))).map(([name]) => name),
+    storage: entries.filter(([, info]) => (info.module_name ?? info.original_name) === 'storage'
+      && waferConfigurationParameter(info)).map(([name]) => name),
     gas: entries.filter(([, info]) => {
       const members = parameterInfo(info, 'value')?.datainfo?.members
       return members && !Array.isArray(members) && 'gas_list' in members && 'composition' in members && 'total_flow' in members
     }).map(([name]) => name),
-    potentiostat: entries.filter(([, info]) => !!parameterInfo(info, '_technique_config') || info.all_params?.includes('_technique_config')).map(([name]) => name),
+    potentiostat: entries.filter(([name, info]) => {
+      const { queue, active, usesIds } = techniqueParameters(info)
+      return queue && (!usesIds || active || /potentiostat|biologic/i.test(name))
+    })
+      .sort(([, a], [, b]) => Number(techniqueParameters(b).usesIds) - Number(techniqueParameters(a).usesIds))
+      .map(([name]) => name),
   }
 }
 
 export function parseValue(value: unknown): unknown {
   if (typeof value !== 'string') return value
   try { return JSON.parse(value) } catch { return value }
+}
+
+function record(entry: unknown): Record<string, unknown> | null {
+  return entry !== null && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : null
+}
+
+export interface ConfiguredWaferSpot {
+  waferId: string
+  position: string
+  deviceLabel: string
+  spotLabel: string
+  coordinatesMm: { x: number; y: number; z: number }
+  techniqueConfig: unknown
+}
+
+export function configuredWaferSpots(value: unknown): Array<[string, ConfiguredWaferSpot]> | null {
+  const wafers = record(parseValue(value))
+  if (!wafers) return null
+  const spots: Array<[string, ConfiguredWaferSpot]> = []
+  for (const [waferId, entry] of Object.entries(wafers)) {
+    const positions = record(record(entry)?.measurement_positions)
+    if (!positions) return null
+    for (const [point, entry] of Object.entries(positions)) {
+      const position = record(entry)
+      const { x, y, z } = record(position?.coordinates) ?? {}
+      if (typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number'
+        || ![x, y, z].every(Number.isFinite)) return null
+      const deviceLabel = `${waferId}_${point}`
+      const spotLabel = typeof position?.label === 'string' && position.label.trim() ? position.label : deviceLabel
+      spots.push([`storage:${deviceLabel}`, { waferId, position: point, deviceLabel, spotLabel,
+        coordinatesMm: { x, y, z }, techniqueConfig: position?.measurement_protocol ?? null }])
+    }
+  }
+  return spots
+}
+
+export function waferSpotProtocol(value: unknown) {
+  const parsed = parseValue(value)
+  const preserveIds = Array.isArray(record(parsed)?.techniques)
+  const techniques = techniqueRows(parsed).map(({ name, id, parameters }) => ({
+    ...(preserveIds && id ? { id } : {}), name, parameters: parameters ?? {},
+  }))
+  return techniques.length ? { techniques } : null
 }
 
 export type GasKind = 'argon' | 'nitrogen'
@@ -99,6 +182,7 @@ export interface TechniqueRow {
   name: string
   queueIndex: number
   id?: string
+  state?: string
   parameters: Record<string, unknown> | null
   details: Array<[string, string]>
 }
@@ -107,8 +191,6 @@ export interface TechniqueRow {
 export function techniqueRows(value: unknown): TechniqueRow[] {
   const parsed = parseValue(value)
   if (parsed === undefined || parsed === null || parsed === '') return []
-  const record = (entry: unknown): Record<string, unknown> | null =>
-    entry !== null && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : null
   const root = record(parsed)
   const queue = parseValue(root?.techniques ?? root?.queue ?? parsed)
   const object = record(queue)
@@ -126,20 +208,61 @@ export function techniqueRows(value: unknown): TechniqueRow[] {
     const technique = record(parseValue(entry))
     const queueIndex = Array.isArray(queue) ? position + 1 : Number(index)
     if (!technique) return { number: index, name: 'Technique', queueIndex, parameters: null, details: flatten(entry) }
-    const { technique_number, number, technique_name, name, technique: kind, id, ...details } = technique
+    const { technique_number, number, technique_name, name, technique: kind, id, state, ...details } = technique
     return {
       number: String(technique_number ?? number ?? index),
       name: String(technique_name ?? name ?? kind ?? 'Technique'),
       queueIndex,
       id: typeof id === 'string' ? id : undefined,
+      state: typeof state === 'string' ? state : undefined,
       parameters: record(details.parameters) ?? record(details.config) ?? record(details),
-      details: flatten(details),
+      details: flatten(state === undefined ? details : { state, ...details }),
     }
   })
 }
 
+export function techniqueActionSupported(info: DeviceInfo | undefined, action: 'edit' | 'remove') {
+  if (techniqueParameters(info).usesIds) {
+    const command = accessibleName(info, action)
+    return !!command && (info?.commands?.includes(command) || parameterInfo(info, command)?.datainfo?.type === 'command')
+  }
+  const writable = (param: string) => parameterInfo(info, param)?.readonly !== true
+    && (info?.params?.includes(param) || parameterInfo(info, param)?.readonly === false)
+  return writable(`_${action}_technique_target`) && (action !== 'edit' || writable('_edit_technique_config'))
+}
+
+export async function changeTechnique(device: string, info: DeviceInfo | undefined, technique: TechniqueRow, patch?: Record<string, unknown>) {
+  const action = patch ? 'edit' : 'remove'
+  if (!techniqueActionSupported(info, action)) throw new Error('The device does not support this queue action.')
+  const { queue, usesIds } = techniqueParameters(info, useAppStore.getState().latestValues, device)
+  const configuration = () => useAppStore.getState().latestValues[`${device}.${queue}`]?.value
+  if (usesIds) {
+    const addr = await resolveDeviceAddr(device)
+    const module = info?.module_name ?? info?.original_name
+    if (!addr || !module) throw new Error('Cannot resolve the potentiostat queue module.')
+    const current = techniqueRows(configuration()).find((entry) => entry.id && entry.id === technique.id)
+    if (!current || current.name !== technique.name || JSON.stringify(current.parameters) !== JSON.stringify(technique.parameters)) {
+      throw new Error('This queue entry changed while the window was open. Reopen the action to use the latest queue.')
+    }
+    if (!patch && (current.state === 'running' || current.state === 'held')) throw new Error('This queue entry is active.')
+    const target = `${module}:${accessibleName(info, action)}`
+    const argument = patch ? { id: current.id, parameters: JSON.stringify(patch) } : [current.id]
+    const result = await api.sendRawRequest(addr, `do ${target} ${JSON.stringify(argument)}`)
+    const [, specifier] = String(result.response ?? '').trim().match(/^done\s+(\S+)/) ?? []
+    if (result.status !== 'sent' || specifier !== target) {
+      throw new Error(result.response || 'The node did not confirm the command. Refresh before trying again.')
+    }
+    return
+  }
+
+  const target = `_${action}_technique_target`
+  const selector = techniqueSelector(info, target, technique, configuration())
+  if (patch) await api.writeDeviceParameter(device, '_edit_technique_config', JSON.stringify(patch))
+  await api.writeDeviceParameter(device, target, selector)
+}
+
 /** Resolve the device enum and validate that this is still the selected queue entry. */
-export function techniqueSelector(info: DeviceInfo | undefined, parameter: string, technique: TechniqueRow, configuration: unknown) {
+function techniqueSelector(info: DeviceInfo | undefined, parameter: string, technique: TechniqueRow, configuration: unknown) {
   const current = techniqueRows(configuration).find((entry) => entry.queueIndex === technique.queueIndex)
   if (!current || current.name !== technique.name || current.id !== technique.id
     || JSON.stringify(current.parameters) !== JSON.stringify(technique.parameters)) {
@@ -160,15 +283,16 @@ export function techniqueSelector(info: DeviceInfo | undefined, parameter: strin
 }
 
 /** Resolve the individual gas flows from the group's measured composition and total flow. */
-export function gasFlowReadings(devices: DeviceParamsMap, values: LatestValues, device: string, parameter: 'value' | 'target' = 'value') {
-  const reading = parseValue(values[`${device}.${parameter}`]?.value)
+export function gasFlowReadings(devices: DeviceParamsMap, values: LatestValues, device: string, parameter: 'value' | 'target' = 'value',
+  payload: LatestValue | undefined = values[`${device}.${parameter}`]) {
+  const reading = parseValue(payload?.value)
   const group = reading && typeof reading === 'object' && !Array.isArray(reading)
     ? reading as { gas_list?: unknown; composition?: unknown; total_flow?: unknown } : {}
   const gases = Array.isArray(group.gas_list) ? group.gas_list : []
   const composition = Array.isArray(group.composition) ? group.composition : []
   const members = parameterInfo(devices[device], parameter)?.datainfo?.members as Record<string, unknown> | undefined
   const totalFlowInfo = members?.total_flow as ParamDataInfo | undefined
-  const unit = totalFlowInfo?.unit || values[`${device}.${parameter}`]?.unit || ''
+  const unit = totalFlowInfo?.unit || payload?.unit || ''
   const flow = (aliases: string[]) => {
     const index = gases.findIndex((gas) => aliases.includes(String(gas).trim().toLowerCase()))
     const percent = composition[index]

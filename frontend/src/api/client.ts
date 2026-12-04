@@ -60,8 +60,8 @@ async function parseResponse<T>(res: Response): Promise<T> {
   return body as T
 }
 
-async function getJson<T>(path: string): Promise<T> {
-  return parseResponse<T>(await fetch(path))
+async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return parseResponse<T>(await fetch(path, { signal }))
 }
 
 async function postJson<T>(path: string, payload?: unknown): Promise<T> {
@@ -92,6 +92,11 @@ export const api = {
     postJson<SendRequestResponse>('/api/send_request', { addr, command }),
   writeDeviceParameter: (device: string, param: string, value: unknown) =>
     postJson<{ status: string }>('/api/device_parameter', { device, param, value }),
+  writeWaferSpot: (spot: {
+    device: string; wafer_id: string; position?: string; label?: string; measurement_protocol?: unknown
+    coordinates?: { x: number; y: number; z: number }
+    expected?: { label?: string; measurement_protocol?: unknown }
+  }) => postJson<{ status: 'ok'; position: string; configuration: string }>('/api/wafer_spots', spot),
   nodemanager: (command: string, payload?: Record<string, unknown>) =>
     postJson<NodemanagerResponse>(`/api/nodemanager/${encodeURIComponent(command)}`, payload ?? {}),
 
@@ -114,7 +119,9 @@ export const api = {
     offset?: number
     cursorTimestampMs?: number
     cursorId?: number
-  }) => {
+    bucketMs?: number
+    includeLive?: boolean
+  }, signal?: AbortSignal) => {
     const search = new URLSearchParams()
     if (params.keys?.length) search.set('keys', params.keys.join(','))
     if (params.startMs != null) search.set('start_ms', String(params.startMs))
@@ -123,7 +130,9 @@ export const api = {
     if (params.offset != null) search.set('offset', String(params.offset))
     if (params.cursorTimestampMs != null) search.set('cursor_timestamp_ms', String(params.cursorTimestampMs))
     if (params.cursorId != null) search.set('cursor_id', String(params.cursorId))
-    return getJson<DeviceHistoryResponse>(`/api/device_history?${search.toString()}`)
+    if (params.bucketMs != null) search.set('bucket_ms', String(params.bucketMs))
+    if (params.includeLive) search.set('include_live', 'true')
+    return getJson<DeviceHistoryResponse>(`/api/device_history?${search.toString()}`, signal)
   },
   deviceHistoryStats: () => getJson<DeviceHistoryStats>('/api/device_history/stats'),
   deviceHistoryKeys: (limit = 2000) => getJson<DeviceHistoryKeys>(`/api/device_history/keys?limit=${limit}`),

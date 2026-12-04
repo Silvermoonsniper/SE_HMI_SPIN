@@ -25,12 +25,14 @@ interface UseCanvasDragOptions {
   minHeight?: number
   /** Line decorations resize horizontally only. */
   lineOnly?: boolean
+  /** When supplied, movement starts only from this handle inside the element. */
+  dragHandle?: string
   onDragEnd?: (result: GeometryResult) => void
   onResizeEnd?: (result: GeometryResult) => void
 }
 
 export function useCanvasDrag(ref: RefObject<HTMLElement | null>, options: UseCanvasDragOptions): void {
-  const { enabled, minWidth = 150, minHeight = 80, lineOnly = false, onDragEnd, onResizeEnd } = options
+  const { enabled, minWidth = 150, minHeight = 80, lineOnly = false, dragHandle, onDragEnd, onResizeEnd } = options
   // Keep latest callbacks without re-binding listeners.
   const callbacks = useRef({ onDragEnd, onResizeEnd })
   callbacks.current = { onDragEnd, onResizeEnd }
@@ -59,6 +61,7 @@ export function useCanvasDrag(ref: RefObject<HTMLElement | null>, options: UseCa
     const onMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return
       const target = e.target as HTMLElement
+      if (dragHandle && !target.closest?.(dragHandle)) return
 
       // Don't start dragging from interactive controls / editable text.
       if (target.classList?.contains('deco-remove')) return
@@ -147,5 +150,5 @@ export function useCanvasDrag(ref: RefObject<HTMLElement | null>, options: UseCa
       window.removeEventListener('mousemove', onMouseMove)
       window.removeEventListener('mouseup', onMouseUp)
     }
-  }, [ref, enabled, minWidth, minHeight, lineOnly])
+  }, [ref, enabled, minWidth, minHeight, lineOnly, dragHandle])
 }

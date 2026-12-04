@@ -260,6 +260,9 @@ export function DataSavingDialog({ open, onClose, onStatusChanged }: DataSavingD
             <span>Also write a NeXus report with the same directory and base name</span>
           </label>
           <div style={{ fontSize: 12, color: '#64748b', lineHeight: 1.45 }}>
+            PostgreSQL records measurement history while data saving is active.
+          </div>
+          <div style={{ fontSize: 12, color: '#64748b', lineHeight: 1.45 }}>
             When running in Docker, use an absolute server-side directory such as{' '}
             <span style={{ fontFamily: 'monospace' }}>/app/data_exports</span> if you want to store files on the
             server. If you choose a local folder, the finished files will be copied there after saving stops.

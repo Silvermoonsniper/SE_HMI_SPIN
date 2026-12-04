@@ -3,10 +3,13 @@
 from spin.backend import Backend, Update, State, Reply, Request as SpinRequest, fixup_params
 from spin.config import Device as ConfigDevice, Param
 import asyncio
+from bisect import bisect_left, bisect_right
 from collections import deque
 import csv
 from datetime import datetime, timezone
 import enum
+from itertools import groupby, islice
+from operator import itemgetter
 import os, json
 import psycopg
 import socket
@@ -419,8 +422,8 @@ class CsvDataSaver:
                 self._is_running = False
                 self._thread = None
 
-    def start(self, directory=None, file_name=None, interval_seconds=10):
-        """Start periodic CSV export to the requested directory and file."""
+    def start(self, directory=None, file_name=None, interval_seconds=10, save_nexus=False):
+        """Start CSV export, optional NeXus export, and PostgreSQL recording together."""
         with self._lock:
             if self._is_running:
                 raise RuntimeError('CSV data saving is already running')
@@ -430,6 +433,12 @@ class CsvDataSaver:
                 raise ValueError('interval_seconds must be greater than 0')
 
             target_directory, safe_file_name, file_path = self._resolve_file_path(directory, file_name)
+            nexus_file_path = None
+            if save_nexus:
+                base_name = os.path.splitext(os.path.basename(str(file_name or '').strip() or 'data_export'))[0]
+                nexus_file_path = self._backend._nexus_exporter.start(
+                    run_name=base_name, directory=directory, file_name=f'{base_name}.nxs',
+                )
             self._stop_event = threading.Event()
             self._directory = target_directory
             self._file_name = safe_file_name
@@ -441,8 +450,27 @@ class CsvDataSaver:
             self._header_keys = []
             self._is_running = True
             self._thread = threading.Thread(target=self._writer_loop, name='csv-data-saver', daemon=True)
-            self._thread.start()
-            return self._file_path
+            try:
+                self._thread.start()
+            except Exception:
+                self._is_running = False
+                self._thread = None
+                if nexus_file_path:
+                    self._backend._nexus_exporter.stop()
+                raise
+            # Record the current values at the start of each run, including static
+            # parameters such as gas identifiers that may never change mid-run.
+            self._backend._queue_history_samples(
+                (key, payload, self._started_at_ms)
+                for key, payload in list(self._backend.latest_values.items())
+            )
+            return self._file_path, nexus_file_path
+
+    def record_history_sample(self, key, payload, timestamp_ms):
+        """Queue device changes only while the data-saving run is accepting samples."""
+        with self._lock:
+            if self._is_running and not self._stop_event.is_set() and timestamp_ms >= self._started_at_ms:
+                self._backend._queue_history_samples(((key, payload, timestamp_ms),))
 
     def stop(self):
         """Stop the background CSV writer and return the active file path."""
@@ -789,6 +817,8 @@ class ExtendedBackend(Backend):
             self._plot_history = {}
         if not hasattr(self, '_plot_history_lock'):
             self._plot_history_lock = threading.Lock()
+        if not hasattr(self, '_plot_history_started_at_ms'):
+            self._plot_history_started_at_ms = int(time.time() * 1000)
         if not hasattr(self, '_plot_history_limit'):
             self._plot_history_limit = _read_plot_history_limit()
         if not hasattr(self, '_last_recorded_payloads'):
@@ -907,19 +937,17 @@ class ExtendedBackend(Backend):
         except Exception:
             pass
 
-    def _append_persistent_history_sample(self, key, payload, timestamp_ms):
-        """Queue one changed sample for persistent history storage."""
-        self._ensure_runtime_storage()
-        record = (
-            key,
-            int(timestamp_ms),
-            json.dumps(payload.get('value')),
-            payload.get('unit', ''),
-            payload.get('state', ''),
-            payload.get('state_str', ''),
-        )
+    def _queue_history_samples(self, samples):
+        """Queue samples collected during a data-saving run for PostgreSQL."""
+        records = [
+            (key, int(timestamp_ms), json.dumps(payload.get('value')),
+             payload.get('unit', ''), payload.get('state', ''), payload.get('state_str', ''))
+            for key, payload, timestamp_ms in samples
+        ]
+        if not records:
+            return
         with self._history_db_lock:
-            self._history_write_queue.append(record)
+            self._history_write_queue.extend(records)
         self._history_writer_event.set()
 
     def _append_plot_history_sample(self, key, payload, timestamp_ms):
@@ -988,7 +1016,7 @@ class ExtendedBackend(Backend):
         if is_changed:
             if not framed:
                 self._append_plot_history_sample(key, payload, timestamp_ms)
-            self._append_persistent_history_sample(key, payload, timestamp_ms)
+            self._csv_data_saver.record_history_sample(key, payload, timestamp_ms)
         if is_changed and hasattr(self, '_nexus_exporter') and self._nexus_exporter.is_running:
             try:
                 self._nexus_exporter.append_update(key, payload)
@@ -996,17 +1024,78 @@ class ExtendedBackend(Backend):
                 self.log.warning(f'Failed to append NeXus export for {key}: {exc}')
         return safe_value, payload, is_changed
 
-    def get_device_history(self, keys=None, start_ms=None, end_ms=None, limit=10000, offset=0, cursor_timestamp_ms=None, cursor_id=None):
-        """Fetch paged history samples from PostgreSQL with key and time filters."""
+    def _read_live_history(self, keys, start_ms, end_ms, bucket_ms, limit):
+        """Take a snapshot of the requested readings from this process's plot buffer."""
+        timestamps = {}
+        snapshots = {}
+        timestamp = itemgetter('timestamp_ms')
+        with self._plot_history_lock:
+            for key in keys:
+                buffer = self._plot_history.get(key)
+                if not buffer:
+                    continue
+                timestamps[key] = timestamp(buffer[0])
+                start = bisect_left(buffer, start_ms, key=timestamp) if start_ms is not None else 0
+                end = bisect_right(buffer, end_ms, lo=start, key=timestamp) if end_ms is not None else len(buffer)
+                start = max(0, start - 1) if bucket_ms else start
+                if not bucket_ms:
+                    end = min(end, start + limit)
+                if start > len(buffer) - end:
+                    samples = list(islice(reversed(buffer), len(buffer) - end, len(buffer) - start))
+                    samples.reverse()
+                    snapshots[key] = samples
+                else:
+                    snapshots[key] = list(islice(buffer, start, end))
+
+        rows = []
+        for key, samples in snapshots.items():
+            if bucket_ms:
+                samples = self._sample_live_history_buckets(samples, start_ms, bucket_ms)
+            rows.extend((index, key, timestamp(sample), sample['value'], sample['unit'], sample['state'], sample['state_str'])
+                        for index, sample in enumerate(samples, start=1))
+        return rows, timestamps
+
+    @staticmethod
+    def _sample_live_history_buckets(samples, start_ms, bucket_ms):
+        """Preserve the preceding value, endpoints, and extrema for each time bucket."""
+        points = []
+        if samples and start_ms is not None and samples[0]['timestamp_ms'] < start_ms:
+            points.append(samples[0])
+            samples = samples[1:]
+        for _, group in groupby(samples, key=lambda sample: sample['timestamp_ms'] // bucket_ms):
+            bucket = list(group)
+            indexes = {0, len(bucket) - 1}
+            numeric = [(sample['value'], index) for index, sample in enumerate(bucket)
+                       if type(sample['value']) in (int, float)]
+            if numeric:
+                indexes.update((min(numeric)[1], max(numeric)[1]))
+            points.extend(bucket[index] for index in sorted(indexes))
+        return points
+
+    def get_device_history(self, keys=None, start_ms=None, end_ms=None, limit=10000, offset=0,
+                           cursor_timestamp_ms=None, cursor_id=None, bucket_ms=None, include_live=False):
+        """Fetch paged history or a bounded set of representative points for a graph."""
         self._ensure_runtime_storage()
         clauses = []
         params = []
+        normalized_keys = list(dict.fromkeys(str(key).strip() for key in (keys or []) if str(key).strip()))
+        cursor_active = cursor_timestamp_ms is not None
+        safe_limit = max(1, min(int(limit or 10000), 50000))
+        safe_offset = max(0, int(offset or 0))
+        live_rows, live_starts = [], {}
 
-        if keys:
-            normalized_keys = [str(key).strip() for key in keys if str(key).strip()]
-            if normalized_keys:
-                clauses.append('key = ANY(%s)')
-                params.append(normalized_keys)
+        valid_window = start_ms is None or end_ms is None or start_ms <= end_ms
+        if include_live and normalized_keys and not cursor_active and not safe_offset and valid_window:
+            live_rows, live_starts = self._read_live_history(
+                normalized_keys, start_ms, end_ms, max(1, int(bucket_ms)) if bucket_ms else None, safe_limit + 1)
+            # Use PostgreSQL only for dates before the buffer starts. The per-key
+            # boundary below removes overlap when keys started at different times.
+            archive_end = max((self._plot_history_started_at_ms, *live_starts.values())) - 1
+            end_ms = archive_end if end_ms is None else min(end_ms, archive_end)
+
+        if normalized_keys:
+            clauses.append('key = ANY(%s)')
+            params.append(normalized_keys)
 
         if start_ms is not None:
             clauses.append('timestamp_ms >= %s')
@@ -1016,7 +1105,6 @@ class ExtendedBackend(Backend):
             clauses.append('timestamp_ms <= %s')
             params.append(int(end_ms))
 
-        cursor_active = cursor_timestamp_ms is not None
         if cursor_active:
             safe_cursor_timestamp_ms = int(cursor_timestamp_ms)
             safe_cursor_id = max(0, int(cursor_id or 0))
@@ -1024,8 +1112,6 @@ class ExtendedBackend(Backend):
             params.extend([safe_cursor_timestamp_ms, safe_cursor_timestamp_ms, safe_cursor_id])
 
         where_clause = f"WHERE {' AND '.join(clauses)}" if clauses else ''
-        safe_limit = max(1, min(int(limit or 10000), 50000))
-        safe_offset = max(0, int(offset or 0))
         query = f'''
             SELECT id, key, timestamp_ms, value_json, unit, state, state_str
             FROM device_history
@@ -1035,12 +1121,77 @@ class ExtendedBackend(Backend):
         '''
         query_params = list(params)
         query_params.append(safe_limit + 1)
-        if not cursor_active and safe_offset:
+        if include_live and normalized_keys and safe_limit == 1 and not bucket_ms and not cursor_active and not safe_offset:
+            # Use the per-key time index for the plot's oldest bound, including
+            # when a sensor has no archived rows in a large database.
+            query = f'''
+                SELECT earliest.*
+                FROM unnest(%s::text[]) AS sensor(key)
+                CROSS JOIN LATERAL (
+                    SELECT id, key, timestamp_ms, value_json, unit, state, state_str
+                    FROM device_history
+                    {where_clause} AND key = sensor.key
+                    ORDER BY timestamp_ms, id
+                    LIMIT 2
+                ) AS earliest
+                ORDER BY timestamp_ms, id
+                LIMIT 2
+            '''
+            query_params = [normalized_keys, *params]
+        elif bucket_ms and normalized_keys and start_ms is not None and end_ms is not None and not cursor_active and not safe_offset:
+            # Keep endpoints and numeric extrema in each time bucket for every sensor.
+            # The preceding row restores each sensor's state at the start of the window.
+            bucket_ms = max(1, int(bucket_ms))
+            query = f'''
+                WITH points AS (
+                    SELECT *, timestamp_ms / %s AS bucket,
+                        CASE WHEN jsonb_typeof(value_json) = 'number' THEN value_json::numeric END AS numeric_value
+                    FROM device_history
+                    {where_clause}
+                ), ranked AS (
+                    SELECT *,
+                        row_number() OVER (by_time ORDER BY timestamp_ms, id) AS first_point,
+                        row_number() OVER (by_time ORDER BY timestamp_ms DESC, id DESC) AS last_point,
+                        row_number() OVER (by_time ORDER BY numeric_value ASC NULLS LAST, timestamp_ms, id) AS min_point,
+                        row_number() OVER (by_time ORDER BY numeric_value DESC NULLS LAST, timestamp_ms, id) AS max_point
+                    FROM points
+                    WINDOW by_time AS (PARTITION BY key, bucket)
+                )
+                SELECT id, key, timestamp_ms, value_json, unit, state, state_str
+                FROM ranked
+                WHERE first_point = 1 OR last_point = 1 OR min_point = 1 OR max_point = 1
+                UNION ALL
+                SELECT preceding.id, preceding.key, preceding.timestamp_ms, preceding.value_json,
+                       preceding.unit, preceding.state, preceding.state_str
+                FROM unnest(%s::text[]) AS sensor(key)
+                CROSS JOIN LATERAL (
+                    SELECT * FROM device_history
+                    WHERE key = sensor.key AND timestamp_ms < %s
+                    ORDER BY timestamp_ms DESC, id DESC
+                    LIMIT 1
+                ) AS preceding
+                ORDER BY timestamp_ms, id
+                LIMIT %s
+            '''
+            query_params = [bucket_ms, *params, normalized_keys, int(start_ms), safe_limit + 1]
+        elif not cursor_active and safe_offset:
             query += '\n            OFFSET %s\n        '
             query_params.append(safe_offset)
 
-        with self._open_history_db_connection() as connection:
-            rows = connection.execute(query, query_params).fetchall()
+        rows = []
+        if start_ms is None or end_ms is None or start_ms <= end_ms:
+            try:
+                with self._open_history_db_connection() as connection:
+                    rows = connection.execute(query, query_params).fetchall()
+            except psycopg.Error:
+                if not live_rows:
+                    raise
+                self.log.warning('PostgreSQL history unavailable. Returning readings from the live plot buffer.')
+        if live_starts:
+            rows = sorted(
+                [*(row for row in rows if row[2] < live_starts.get(row[1], float('inf'))), *live_rows],
+                key=lambda row: (row[2], row[0]),
+            )
 
         has_more = len(rows) > safe_limit
         page_rows = rows[:safe_limit]
@@ -1739,6 +1890,8 @@ def _start_flask_api_server_legacy(backend=None):
                 offset=offset,
                 cursor_timestamp_ms=cursor_timestamp_ms,
                 cursor_id=cursor_id,
+                **({'bucket_ms': bucket_ms} if (bucket_ms := request.args.get('bucket_ms', type=int)) is not None else {}),
+                **({'include_live': True} if request.args.get('include_live') == 'true' else {}),
             )
         else:
             info = _history_db_connection_settings()
@@ -1973,12 +2126,9 @@ def _start_flask_api_server_legacy(backend=None):
             file_name = data.get('file_name')
             interval_seconds = _parse_positive_float(data.get('interval_seconds', 10), 10)
             save_nexus = bool(data.get('save_nexus', True))
-            file_path = backend._csv_data_saver.start(directory=directory, file_name=file_name, interval_seconds=interval_seconds)
-            nexus_file_path = None
-            if save_nexus:
-                base_name = os.path.splitext(os.path.basename(str(file_name or '').strip() or 'data_export'))[0]
-                nexus_file_name = f'{base_name}.nxs'
-                nexus_file_path = backend._nexus_exporter.start(run_name=base_name, directory=directory, file_name=nexus_file_name)
+            file_path, nexus_file_path = backend._csv_data_saver.start(
+                directory=directory, file_name=file_name, interval_seconds=interval_seconds, save_nexus=save_nexus,
+            )
             status = backend._csv_data_saver.status()
             status['nexus'] = backend._nexus_exporter.status()
             return jsonify({'status': 'ok', 'file_path': file_path, 'nexus_file_path': nexus_file_path, 'export': status})

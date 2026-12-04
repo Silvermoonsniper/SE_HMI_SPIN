@@ -24,6 +24,12 @@ dependencies = [
   "websockets",
   "h5py",
   "psycopg[binary]",
+  "bluesky-queueserver-api==0.0.13",
+  "jupyter-client",
+  "msgpack",
+  "numpy",
+  "pyzmq",
+  "redis>=5,<8",
 ]
 
 [project.optional-dependencies]

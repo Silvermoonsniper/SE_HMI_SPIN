@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { AvailableDevices } from '../components/start/AvailableDevices'
 import { ConnectNodeModal } from '../components/start/ConnectNodeModal'
@@ -107,6 +107,7 @@ export default function StartPage() {
               Connect to system layout
             </button>
           </div>
+          <Link to="/bluesky" className="conn-btn bluesky-start-link">Bluesky</Link>
         </div>
       </div>
     </div>

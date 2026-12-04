@@ -16,7 +16,8 @@ import type { DeviceInfo, LayoutData, LayoutDeviceEntry, LayoutDecorationEntry, 
 import { DeviceBox } from '../components/system/DeviceBox'
 import { SamplePresence, SampleSlot } from '../components/system/SampleSlots'
 import { TopToolbar, type DataSavingSnapshot } from '../components/system/TopToolbar'
-import { LayoutPageTabs } from '../components/system/LayoutPageTabs'
+import { BLUESKY_PAGE_ID, LayoutPageTabs } from '../components/system/LayoutPageTabs'
+import { BlueskyWorkspace } from './BlueskyPage'
 import { ValveIcon, valveFieldsOf } from '../components/system/ValveIcon'
 import { DataSavingDialog, stopDataSavingFlow } from '../components/system/DataSavingDialog'
 import { NexusBrowser } from '../components/system/NexusBrowser'
@@ -32,6 +33,8 @@ import { layoutCanvas, layoutDocument, MAIN_PAGE_ID } from '../components/editor
 import { useCanvasClipboard } from '../components/editor/useCanvasClipboard'
 import { ValveIconMenus } from '../components/editor/ValveIconMenus'
 import { PlotPanel, layoutPlotGeometry } from '../components/plots/PlotPanel'
+import { MeasurementGraph } from '../components/plots/MeasurementGraph'
+import { createMeasurementSession, useMeasurementCapture } from '../components/plots/measurementReadings'
 import { PlotConfigWindow, type PlotPlacement } from '../components/plots/PlotConfigWindow'
 import { openPlotWindow } from '../components/plots/openPlotWindow'
 import { usePlotStore, layoutPlotToConfig, refreshSavedPlotNames } from '../store/plotStore'
@@ -79,7 +82,16 @@ export default function SystemPage() {
   const [layout, setLayout] = useState<LayoutData>(() => layoutCanvas())
   const [pages, setPages] = useState<LayoutSubpage[]>([])
   const [activePageId, setActivePageId] = useState(MAIN_PAGE_ID)
+  const [blueskyPage, setBlueskyPage] = useState<'unopened' | 'active' | 'hidden'>('unopened')
+  const blueskyActive = blueskyPage === 'active'
   const mainPageRef = useRef(layoutCanvas())
+  const canvases = useMemo(() => [mainPageRef.current, layout, ...pages.map((page) => page.layout)], [layout, pages])
+  // Switching canvases rebuilds their layout objects, even when the set of devices is unchanged.
+  const graphDeviceKey = useMemo(() => JSON.stringify([...new Set(canvases.flatMap((canvas) =>
+    (canvas?.devices ?? []).flatMap((device) => [device.deviceKey, device.logicalName, device.device].filter((key): key is string => Boolean(key))),
+  ))].sort()), [canvases])
+  const graphDevices = useMemo(() => JSON.parse(graphDeviceKey) as string[], [graphDeviceKey])
+  const [measurementSession, setMeasurementSession] = useState(createMeasurementSession)
   const loadedLayoutNameRef = useRef<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [guiMode, setGuiMode] = useState(!isConfigure)
@@ -92,6 +104,13 @@ export default function SystemPage() {
   // Editor (configure mode) state
   const editorZoom = useEditorStore((s) => s.zoom)
   const editorDecorations = useEditorStore((s) => s.decorations)
+  const editorLayoutRef = useRef<LayoutData | null>(null)
+  // On a tab switch the editor store still contains the outgoing canvas until it is seeded below.
+  const activeDecorations = editorLayoutRef.current === layout ? editorDecorations : layout.decorations ?? []
+  const hasMeasurementGraph = activeDecorations.some((decoration) => decoration.type === 'measurement_graph')
+    || (activePageId !== MAIN_PAGE_ID && mainPageRef.current.decorations?.some((decoration) => decoration.type === 'measurement_graph'))
+    || pages.some((page) => page.id !== activePageId && page.layout?.decorations?.some((decoration) => decoration.type === 'measurement_graph'))
+  useMeasurementCapture(measurementSession, graphDevices, hasMeasurementGraph)
   const editorConnections = useEditorStore((s) => s.connections)
   const editorValveIcons = useEditorStore((s) => s.valveIcons)
   const deviceGeometry = useEditorStore((s) => s.deviceGeometry)
@@ -116,6 +135,7 @@ export default function SystemPage() {
   const imagePositionRef = useRef({ left: 100, top: 100 })
 
   const openLayoutDocument = useCallback((document: LayoutData) => {
+    setMeasurementSession(createMeasurementSession())
     hydrateDeviceMetadataFromLayout(document)
     const main = layoutCanvas(document)
     mainPageRef.current = main
@@ -196,6 +216,7 @@ export default function SystemPage() {
       deviceGeo[id] = { left: parsePx(d.left) ?? 20, top: parsePx(d.top) ?? 20, width: parsePx(d.width), height: parsePx(d.height) }
     })
     // deviceGeometry must fully replace (clear first).
+    editorLayoutRef.current = layout
     clearEditor()
     useEditorStore.setState({ deviceGeometry: deviceGeo })
     useEditorStore.setState({
@@ -521,7 +542,7 @@ export default function SystemPage() {
 
   // Canvas clipboard (Ctrl/Cmd+C/X/V)
   useCanvasClipboard({
-    enabled: isConfigure,
+    enabled: isConfigure && !blueskyActive,
     lastPointer: lastPointerRef,
     onAddDevice: handleAddDeviceEntry,
     onRemoveElement: removeElement,
@@ -558,8 +579,8 @@ export default function SystemPage() {
       type,
       left: `${pos.left}px`,
       top: `${pos.top}px`,
-      width: type === 'wafer_measurement_tab' ? '780px' : type === 'line' ? '120px' : type === 'switch' ? '80px' : '100px',
-      height: type === 'wafer_measurement_tab' ? '640px' : type === 'line' ? '12px' : type === 'switch' ? '80px' : '24px',
+      width: type === 'measurement_graph' ? '720px' : type === 'wafer_measurement_tab' ? '780px' : type === 'line' ? '120px' : type === 'switch' ? '80px' : '100px',
+      height: type === 'measurement_graph' ? '550px' : type === 'wafer_measurement_tab' ? '640px' : type === 'line' ? '12px' : type === 'switch' ? '80px' : '24px',
       color: '#cccccc',
       text: type === 'label' ? 'Label' : '',
       fontFamily: type === 'label' ? 'Arial, sans-serif' : '',
@@ -682,22 +703,30 @@ export default function SystemPage() {
   const buildCurrentDocument = (): LayoutData =>
     layoutDocument(mainPageRef.current, pages, activePageId, buildCurrentLayout())
 
-  const persistWaferSession = async (): Promise<string> => {
-    if (!selectedLayout) return 'Spot added. Save this layout to keep the measurement session.'
+  const persistWaferSession = async (existing: boolean): Promise<string> => {
+    const message = existing ? 'Spot updated' : 'Spot added'
+    if (!selectedLayout) return `${message}. Save this layout to keep the measurement session.`
     const document = buildCurrentDocument()
     let storedLocally = false
     try { saveStoredLayout(selectedLayout, document); storedLocally = true } catch { /* Server save can still succeed. */ }
     try {
       await api.nodemanager('save_layout', { name: selectedLayout, layout: document })
-      return 'Spot added to the measurement session and saved with the layout.'
+      return `${message} and saved with the layout.`
     } catch {
-      return storedLocally ? 'Spot added and saved in this browser. Server save is unavailable.'
-        : 'Spot added for this visit. Saving is unavailable; save the layout before leaving.'
+      return storedLocally ? `${message} and saved in this browser. Server save is unavailable.`
+        : `${message} for this visit. Saving is unavailable.`
     }
   }
 
   // Capture pending edits before replacing the editor stores with another page.
   const switchPage = (id: string) => {
+    if (id === BLUESKY_PAGE_ID) {
+      setBlueskyPage('active')
+      setCreateMenu(null)
+      setPlotConfigOpen(false)
+      return
+    }
+    if (blueskyActive) setBlueskyPage('hidden')
     if (id === activePageId) return
     const document = buildCurrentDocument()
     const target = id === MAIN_PAGE_ID ? layoutCanvas(document) : document.pages?.find((page) => page.id === id)?.layout
@@ -711,7 +740,7 @@ export default function SystemPage() {
   }
 
   const pageNameAvailable = (name: string, exceptId?: string) =>
-    name.toLowerCase() !== 'main' && !pages.some((page) => page.id !== exceptId && page.name.toLowerCase() === name.toLowerCase())
+    !['main', 'bluesky'].includes(name.toLowerCase()) && !pages.some((page) => page.id !== exceptId && page.name.toLowerCase() === name.toLowerCase())
 
   const handleAddPage = async () => {
     if (!isConfigure || guiMode) return
@@ -719,7 +748,7 @@ export default function SystemPage() {
     if (input === null) return
     const name = input.trim()
     if (!name || !pageNameAvailable(name)) {
-      await appAlert('Enter a unique page name. Main is reserved for the main page.', 'Add Page')
+      await appAlert('Enter a unique page name. Main and Bluesky are built-in pages.', 'Add Page')
       return
     }
     const document = buildCurrentDocument()
@@ -740,7 +769,7 @@ export default function SystemPage() {
     if (input === null) return
     const name = input.trim()
     if (!name || !pageNameAvailable(name, page.id)) {
-      await appAlert('Enter a unique page name. Main is reserved for the main page.', 'Rename Page')
+      await appAlert('Enter a unique page name. Main and Bluesky are built-in pages.', 'Rename Page')
       return
     }
     setPages((current) => current.map((entry) => entry.id === page.id ? { ...entry, name } : entry))
@@ -895,15 +924,17 @@ export default function SystemPage() {
         </div>
       )}
 
-      {(isConfigure || pages.length > 0) && (
-        <LayoutPageTabs pages={pages} activeId={activePageId} canEdit={isConfigure && !guiMode}
-          onSelect={switchPage} onAdd={() => void handleAddPage()}
-          onRename={() => void handleRenamePage()} onRemove={() => void handleRemovePage()}
-          onSave={() => void handleSaveLayout()} />
-      )}
+      <LayoutPageTabs pages={pages} activeId={blueskyActive ? BLUESKY_PAGE_ID : activePageId} canEdit={isConfigure && !guiMode && !blueskyActive}
+        onSelect={switchPage} onAdd={() => void handleAddPage()}
+        onRename={() => void handleRenamePage()} onRemove={() => void handleRemovePage()}
+        onSave={() => void handleSaveLayout()} />
+
+      <div id="layout-page-bluesky" role="tabpanel" aria-labelledby={`layout-tab-${BLUESKY_PAGE_ID}`} hidden={!blueskyActive}>
+        {blueskyPage !== 'unopened' && <BlueskyWorkspace active={blueskyActive} />}
+      </div>
 
       {/* Full-width workspace: each page has an independent canvas. */}
-      <div id="layout-page-canvas" role="tabpanel" aria-labelledby={`layout-tab-${activePageId}`}
+      <div id="layout-page-canvas" role="tabpanel" aria-labelledby={`layout-tab-${activePageId}`} hidden={blueskyActive}
         style={{ width: '100%', padding: '8px 12px', boxSizing: 'border-box' }}>
         <div
           className="viewport"
@@ -980,10 +1011,14 @@ export default function SystemPage() {
                 }}
               />
             ))}
-            {editorDecorations.map((deco) => (
+            {activeDecorations.map((deco) => (
               deco.type === 'wafer_measurement_tab'
                 ? <WaferMeasurementTab key={deco.id} decoration={deco} isConfigure={isConfigure} onGeometryChange={(id, geo) => setDeviceGeometry(id, geo)} onSaveSession={persistWaferSession} />
-                : <DecorationBox key={deco.id} decoration={deco} isConfigure={isConfigure} onGeometryChange={(id, geo) => setDeviceGeometry(id, geo)} />
+                : deco.type === 'measurement_graph'
+                  ? <MeasurementGraph key={deco.id} decoration={deco} isConfigure={isConfigure} preferredDevices={graphDevices}
+                    session={measurementSession} viewKey={JSON.stringify([activePageId, deco.id])}
+                    onRemove={removeElement} onGeometryChange={(id, geo) => setDeviceGeometry(id, geo)} />
+                  : <DecorationBox key={deco.id} decoration={deco} isConfigure={isConfigure} onGeometryChange={(id, geo) => setDeviceGeometry(id, geo)} />
             ))}
             {Object.values(plotPanels).filter((p) => p.pageId === activePageId).map((p) => (
               <PlotPanel key={p.id} panel={p} isConfigure={isConfigure} onRemove={handleRemovePlot} />

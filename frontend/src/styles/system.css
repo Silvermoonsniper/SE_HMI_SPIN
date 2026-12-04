@@ -268,7 +268,7 @@ body[data-start-page-mode="night"] #main-panel-title-wrap {
   flex-shrink: 0;
 }
 
-#main-panel.gui-fullscreen #layout-page-canvas {
+#main-panel.gui-fullscreen #layout-page-canvas:not([hidden]) {
   display: flex;
   flex-direction: column;
   flex: 1;
