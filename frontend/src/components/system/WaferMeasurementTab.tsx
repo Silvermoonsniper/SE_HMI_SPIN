@@ -7,7 +7,7 @@ import { useAppStore } from '../../store/appStore'
 import { useEditorStore } from '../../store/editorStore'
 import { useCanvasDrag } from '../editor/useCanvasDrag'
 import {
-  configuredWaferSpots, gasFlowReadings, measurementSpots, parseValue, resolvePotentiostat, techniqueActionSupported,
+  configuredWaferSpots, gasFlowReadings, measurementSpots, parseValue, resolvePotentiostat, resolveWaferStorage, techniqueActionSupported,
   techniqueParameters, techniqueRows, waferConfigurationParameter, waferSourceOptions, waferSpotProtocol,
   type ConfiguredWaferSpot, type GasKind, type TechniqueRow,
 } from './waferMeasurement'
@@ -17,6 +17,9 @@ import { GasFlowEditor } from './GasFlowEditor'
 import { RemoveTechniqueDialog } from './RemoveTechniqueDialog'
 import { AddSessionSpotDialog } from './AddSessionSpotDialog'
 import { WaferIdSelect } from './WaferIdSelect'
+import { WaferSessionUploadDialog } from './WaferSessionUploadDialog'
+import { prepareSessionUpload, type SessionUploadSpot } from './waferSessionUpload'
+import { fetchAndMergeLatestValuesOnce, resolveDeviceAddr, storageScanCommand } from './deviceUtils'
 import '../../styles/wafer.css'
 
 interface Props {
@@ -64,16 +67,21 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
     storage?: { device: string; spot?: ConfiguredWaferSpot }
   } | null>(null)
   const [sessionMessage, setSessionMessage] = useState('')
+  const [upload, setUpload] = useState<ReturnType<typeof prepareSessionUpload> | null>(null)
+  const [uploadMessage, setUploadMessage] = useState('')
+  const [scanPending, setScanPending] = useState(false)
+  const [scanError, setScanError] = useState('')
   const devices = useAppStore((s) => s.deviceParams) ?? EMPTY_DEVICES
   const options = useMemo(() => waferSourceOptions(devices), [devices])
   const settings = decoration.waferMeasurement ?? {}
   const spotOverrides = settings.spotOverrides ?? {}
   const spotDevice = settings.spotDevice ?? options.spots[0] ?? ''
   const pairedStorage = spotDevice.replace(/sample_at_measurement_position$/, 'storage')
-  const storageDevice = settings.storageDevice ?? (options.storage.includes(pairedStorage) ? pairedStorage : options.storage[0]) ?? ''
-  const waferConfigurationKey = `${storageDevice}.${waferConfigurationParameter(devices[storageDevice])}`
   const gasDevice = settings.gasDevice ?? options.gas[0] ?? ''
   const readings = useAppStore((s) => {
+    const storageDevice = resolveWaferStorage(settings.storageDevice, pairedStorage, options.storage, devices, s.latestValues)
+    const configurationParameter = waferConfigurationParameter(devices[storageDevice], s.latestValues, storageDevice)
+    const waferConfigurationKey = configurationParameter ? `${storageDevice}.${configurationParameter}` : ''
     const potentiostatDevice = resolvePotentiostat(settings.potentiostatDevice, options.potentiostat, s.latestValues)
     const { queue, active, usesIds } = techniqueParameters(devices[potentiostatDevice], s.latestValues, potentiostatDevice)
     const queueKey = `${potentiostatDevice}.${queue}`
@@ -83,13 +91,18 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
       currentSpot: s.latestValues[`${spotDevice}.value`]?.value,
       targetSpot: s.latestValues[`${spotDevice}.target`]?.value,
       waferConfiguration: s.latestValues[waferConfigurationKey],
+      storageValue: s.latestValues[`${storageDevice}.value`]?.value,
+      storageStatus: s.latestValues[`${storageDevice}.status`],
+      storageDevice, waferConfigurationKey,
       potentiostatDevice, usesIds, queueKey, activeTechniqueKey,
       technique: s.latestValues[queueKey],
       activeTechnique: s.latestValues[activeTechniqueKey]?.value,
     }
   }, shallow)
-  const { potentiostatDevice, usesIds, queueKey, activeTechniqueKey } = readings
+  const { potentiostatDevice, usesIds, queueKey, activeTechniqueKey, storageDevice, waferConfigurationKey } = readings
   const potentiostat = devices[potentiostatDevice]
+  const storageInfo = devices[storageDevice]
+  const scanCommand = storageScanCommand(storageInfo?.commands)
   const spots = useMemo(() => measurementSpots(devices[spotDevice], [readings.currentSpot, readings.targetSpot]),
     [devices, spotDevice, readings.currentSpot, readings.targetSpot])
   const selectedId = useEditorStore((s) => s.selectedId)
@@ -102,29 +115,31 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
   const configuration = useMemo(() => configuredWaferSpots(readings.waferConfiguration?.value), [readings.waferConfiguration?.value])
   const configuredSpots = (configuration ?? []).map(([id, spot]) => {
     const overrideKey = `${storageDevice}:${id}`
-    return [id, { ...spot, ...spotOverrides[overrideKey], source: spot, overrideKey }] as const
+    return [id, { ...spot, overrideKey }] as const
   })
-  const allSavedSpots = Object.entries(settings.sessions ?? {}).filter(([, session]) => {
-    const link = session.storageLink
-    return !link || link.device !== storageDevice || !configuredSpots.some(([, spot]) =>
-      spot.waferId === session.waferId && spot.position === link.position)
-  })
-  const savedSpots = !storageDevice || allowsSpotConfiguration ? allSavedSpots : []
+  const layoutSpots = Object.entries(settings.sessions ?? {})
+  const savedSpots = waferConfigurationKey ? [] : layoutSpots
+  const layoutDrafts = waferConfigurationKey && allowsSpotConfiguration
+    ? layoutSpots.filter(([, session]) => !session.storageLink) : []
   const sessionSpots = [...configuredSpots, ...savedSpots]
-  const defaultSpots = storageDevice ? [] : spots.map((spot) => {
+  const defaultSpots = waferConfigurationKey ? [] : spots.map((spot) => {
     const id = `position:${spot.label}`
     const overrideKey = `${spotDevice}:${id}`
     const override = spotOverrides[overrideKey]
     return { ...spot, id, overrideKey, spotLabel: override?.spotLabel ?? spot.label, techniqueConfig: override?.techniqueConfig }
   })
   const spotNames = [
-    ...configuredSpots, ...allSavedSpots,
+    ...sessionSpots,
     ...defaultSpots.map((spot) => [spot.id, { waferId: spot.wafer, spotLabel: spot.spotLabel }] as const),
   ]
   const selectedSession = sessionSpots.find(([id]) => id === settings.selectedSessionSpot)?.[1]
+  const scannedWafers = Array.isArray(readings.storageValue) ? Array.from(new Set(
+    readings.storageValue.filter((id): id is string => typeof id === 'string' && !!id.trim()),
+  )) : []
   const waferIds = Array.from(new Set([
     ...sessionSpots.flatMap(([, session]) => session.waferId ? [session.waferId] : []),
-    ...(!storageDevice ? spots.flatMap((spot) => spot.wafer ? [spot.wafer] : []) : []),
+    ...scannedWafers,
+    ...(!waferConfigurationKey ? spots.flatMap((spot) => spot.wafer ? [spot.wafer] : []) : []),
   ]))
   const preferredWafer = settings.selectedWaferId ?? spots.find((spot) => spot.value === settings.selectedSpot)?.wafer ?? current?.wafer
   const wafer = selectedSession?.waferId ?? (preferredWafer && waferIds.includes(preferredWafer) ? preferredWafer : waferIds[0])
@@ -149,6 +164,36 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
     : usesIds ? 'Potentiostat queue is empty.' : 'No techniques configured.'
   const waferConfigFailed = !!readings.waferConfiguration && !configuration
     && (String(readings.waferConfiguration.state).toLowerCase().endsWith('error') || !!readings.waferConfiguration.value)
+  const storageState = readings.storageStatus?.state.toLowerCase()
+  const scanning = scanPending || storageState?.endsWith('busy')
+  const selectWafer = (id: string) => {
+    const first = spots.find((spot) => spot.wafer === id)
+    patchSettings({ selectedWaferId: id, selectedSpot: first?.value, selectedSessionSpot: undefined })
+    setCursor(null)
+  }
+  const scanStorage = async () => {
+    if (!scanCommand || scanning) return
+    setScanPending(true)
+    setScanError('')
+    try {
+      const addr = await resolveDeviceAddr(storageDevice)
+      const module = storageInfo?.module_name ?? storageInfo?.original_name
+      if (!addr || !module) throw new Error('Cannot resolve the storage module address.')
+      const target = `${module}:${scanCommand}`
+      const result = await api.sendRawRequest(addr, `do ${target}`)
+      const [, action, specifier, payload] = String(result.response ?? '').trim().match(/^(\S+)\s+(\S+)(?:\s+(.+))?$/s) ?? []
+      if (result.status !== 'sent' || action !== 'done' || specifier !== target) {
+        const error = parseValue(payload)
+        const detail = Array.isArray(error) && typeof error[1] === 'string' ? error[1] : undefined
+        throw new Error(detail || 'The storage module did not confirm the scan request.')
+      }
+      await fetchAndMergeLatestValuesOnce().catch(() => undefined)
+    } catch (error) {
+      setScanError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setScanPending(false)
+    }
+  }
   const selectMode = (nextMode: typeof mode) => {
     setMode(nextMode)
     setSpotEditor(null)
@@ -174,7 +219,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
     setSessionMessage('')
     patchSettings({ selectedSessionSpot: id })
     const preview = structuredClone(session)
-    if (storageDevice && session.coordinatesMm) {
+    if (waferConfigurationKey && session.coordinatesMm) {
       const { x, y } = session.coordinatesMm
       const dimensions = session.waferId ? settings.waferDimensionsMm?.[session.waferId] : undefined
       const coordinates = storageCoordinates(2 * x / validDimension(dimensions?.length), 2 * y / validDimension(dimensions?.width), session.waferId)
@@ -183,7 +228,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
         preview.positionSource = 'storage'
       }
     }
-    setSpotEditor({ preview, existingKey: id, storage: storageDevice ? { device: storageDevice } : undefined })
+    setSpotEditor({ preview, existingKey: id, storage: waferConfigurationKey ? { device: storageDevice } : undefined })
   }
   const captureSpot = (position: Pick<WaferMeasurementSession, 'spotLabel' | 'waferId' | 'coordinatesMm' | 'positionSource'>,
     techniqueConfig?: unknown): WaferMeasurementSession => {
@@ -199,12 +244,25 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
       sources: { spotDevice, gasDevice, potentiostatDevice },
     }
   }
+  const previewUpload = () => {
+    const snapshot = sessionSpots.map(([id, spot]): SessionUploadSpot => {
+      if (!('overrideKey' in spot)) return { id, session: structuredClone(spot) }
+      const { spotLabel, waferId, coordinatesMm, techniqueConfig, deviceLabel, position } = spot
+      return {
+        id,
+        session: captureSpot({ spotLabel, waferId, coordinatesMm, positionSource: 'storage' }, techniqueConfig),
+        storage: { deviceLabel, position },
+      }
+    })
+    setUploadMessage('')
+    setUpload(prepareSessionUpload(snapshot))
+  }
   const openConfiguredSpot = (id: string, spot: typeof configuredSpots[number][1]) => {
     setSessionMessage('')
     patchSettings({ selectedSessionSpot: id, selectedWaferId: spot.waferId })
-    const { spotLabel, waferId, coordinatesMm, techniqueConfig, overrideKey, source } = spot
+    const { spotLabel, waferId, coordinatesMm, techniqueConfig, overrideKey } = spot
     setSpotEditor({ preview: captureSpot({ spotLabel, waferId, coordinatesMm, positionSource: 'storage' }, techniqueConfig),
-      existingKey: id, overrideKey, storage: { device: storageDevice, spot: source } })
+      existingKey: id, overrideKey, storage: { device: storageDevice, spot } })
   }
   const schematicCoordinates = (x: number, y: number) => ({
     x: Math.round(x * lengthMm / 2 * 1000) / 1000 || 0, y: Math.round(y * widthMm / 2 * 1000) / 1000 || 0,
@@ -229,7 +287,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
   const openSpotWindow = (x: number, y: number) => {
     if (!allowsSpotConfiguration || !wafer) return
     const coordinatesMm = schematicCoordinates(x, y)
-    const existing = allSavedSpots.find(([, entry]) => entry.waferId === wafer && entry.coordinatesMm
+    const existing = savedSpots.find(([, entry]) => entry.waferId === wafer && entry.coordinatesMm
       && Math.abs(entry.coordinatesMm.x - coordinatesMm.x) < 0.001 && Math.abs(entry.coordinatesMm.y - coordinatesMm.y) < 0.001)
     if (existing) {
       openSavedSpot(...existing)
@@ -239,7 +297,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
     const names = spotNames.filter(([, entry]) => entry.waferId === wafer).map(([, entry]) => entry.spotLabel.toLowerCase())
     let index = names.length + 1
     while (names.includes(`spot ${index}`)) index += 1
-    if (storageDevice) {
+    if (waferConfigurationKey) {
       const coordinatesMm = storageCoordinates(x, y, wafer)
       if (!coordinatesMm) {
         setSessionMessage('Wait for the sample changer configuration before adding a spot.')
@@ -362,13 +420,23 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
       onMouseDown={() => { if (isConfigure) setSelected(decoration.id) }}>
       <header className="wafer-header">
         <div><span className="wafer-eyebrow">MEASUREMENT</span><h3>Wafer measurement</h3></div>
-        <WaferIdSelect wafers={waferIds} value={wafer} onChange={(id) => {
-          const first = spots.find((spot) => spot.wafer === id)
-          patchSettings({ selectedWaferId: id, selectedSpot: first?.value, selectedSessionSpot: undefined })
-          setCursor(null)
-        }} />
+        <WaferIdSelect wafers={waferIds} value={wafer} onChange={selectWafer} />
+        <button type="button" className="wafer-scan-button" disabled={!scanCommand || scanning}
+          title={scanCommand ? undefined : 'No storage module with a scan command is available'}
+          onClick={() => void scanStorage()}>Scan wafer sample</button>
         {isConfigure && <button type="button" className="wafer-remove" aria-label="Remove wafer measurement tab" onClick={() => remove(decoration.id)}>×</button>}
       </header>
+      {scanCommand && <section className="wafer-scanned control-section" aria-labelledby={`${graphicId}-scanned`}>
+        <h4 id={`${graphicId}-scanned`}>Scanned wafers</h4>
+        {scanning && <p role="status">Scanning storage…</p>}
+        {!scanning && (scanError || storageState?.endsWith('error')) && <p role="alert">
+          {scanError || readings.storageStatus?.state_str || 'The storage module reported a scan error.'}
+        </p>}
+        {scannedWafers.length > 0 ? <ul>
+          {scannedWafers.map((id) => <li key={id}><button type="button" className="wafer-details-button"
+            aria-pressed={wafer === id} onClick={() => selectWafer(id)}>{id}</button></li>)}
+        </ul> : !scanning && <p>{Array.isArray(readings.storageValue) ? 'No scanned wafers.' : 'Waiting for storage readings…'}</p>}
+      </section>}
       <div ref={modeTabsRef} className="wafer-mode-tabs layout-page-tabs control-section" role="tablist" aria-label="Wafer measurement mode">
         {WAFER_MODES.map(({ id, label }, index) => (
           <button key={id} id={`${graphicId}-${id}`} type="button" role="tab"
@@ -416,9 +484,9 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
           {editMessage && <p className="wafer-save-message" role="status" aria-label="Technique edit status">{editMessage}</p>}
           <section className="wafer-session-spots" aria-label="Measurement session spots">
             <h4>Session spots ({sessionSpots.length})</h4>
-            {storageDevice && !configuration && <p className="wafer-empty" role={waferConfigFailed ? 'alert' : 'status'}>
+            {waferConfigurationKey && !configuration && <p className="wafer-empty" role={waferConfigFailed ? 'alert' : 'status'}>
               {waferConfigFailed ? 'Cannot read the sample changer wafer configuration.' : 'Waiting for the sample changer wafer configuration…'}</p>}
-            {!sessionSpots.length && (!storageDevice || configuration) && <p className="wafer-empty">
+            {!sessionSpots.length && (!waferConfigurationKey || configuration) && <p className="wafer-empty">
               {allowsSpotConfiguration && wafer ? 'Click the wafer to add a measurement spot.' : 'No session spots yet.'}</p>}
             <ol>{sessionSpots.map(([id, session]) => <li key={id}>
               <button type="button" className="wafer-session-spot-name" aria-pressed={settings.selectedSessionSpot === id}
@@ -435,10 +503,18 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
             </li>)}</ol>
             {sessionMessage && <p role="status" aria-label="Session spot status" className="wafer-save-message">{sessionMessage}</p>}
           </section>
+          {layoutDrafts.length > 0 && <section className="wafer-session-spots" aria-label="Layout spot drafts">
+            <h4>Layout spot drafts</h4>
+            <ol>{layoutDrafts.map(([id, session]) => <li key={id}>
+              <button type="button" className="wafer-session-spot-name" aria-haspopup="dialog"
+                onClick={() => openSavedSpot(id, session)}>{session.spotLabel}</button>
+              {session.waferId && <span>{session.waferId}</span>}
+            </li>)}</ol>
+          </section>}
         </section>
         <section className="wafer-map control-section" aria-label="Wafer map">
           <h4>{wafer?.replace(/_/g, ' ') ?? 'Wafer'}</h4>
-          {(!storageDevice || allowsSpotConfiguration) && <div className="wafer-dimensions" role="group" aria-label="Wafer dimensions">
+          {(!waferConfigurationKey || allowsSpotConfiguration) && <div className="wafer-dimensions" role="group" aria-label="Wafer dimensions">
             {dimensionInput('length', 'Length', lengthMm)}
             <span aria-hidden="true">×</span>
             {dimensionInput('width', 'Width', widthMm)}
@@ -446,7 +522,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
           <svg viewBox="0 0 320 320" role="group" aria-label="Wafer measurement spots"
             onClick={(event) => { const point = waferPoint(event.currentTarget, event.clientX, event.clientY); if (point) openSpotWindow(point.x, point.y) }}
             onPointerMove={(event) => {
-              if (!storageDevice || allowsSpotConfiguration) setCursor(waferPoint(event.currentTarget, event.clientX, event.clientY))
+              if (!waferConfigurationKey || allowsSpotConfiguration) setCursor(waferPoint(event.currentTarget, event.clientX, event.clientY))
             }} onPointerLeave={() => setCursor(null)}>
             <defs>
               <radialGradient id={`${graphicId}-fill`} cx="35%" cy="30%" r="75%"><stop offset="0" stopColor="#edf6fc" /><stop offset="1" stopColor="#c0d3e2" /></radialGradient>
@@ -497,17 +573,24 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
               </g>
             })}
           </svg>
-          {(!storageDevice || allowsSpotConfiguration) && <><output className="wafer-coordinates" aria-label="Cursor coordinates">{cursor
+          {(!waferConfigurationKey || allowsSpotConfiguration) && <><output className="wafer-coordinates" aria-label="Cursor coordinates">{cursor
               ? `X: ${number.format(Math.abs(cursor.x * lengthMm / 2) < 0.0005 ? 0 : cursor.x * lengthMm / 2)} mm · Y: ${number.format(Math.abs(cursor.y * widthMm / 2) < 0.0005 ? 0 : cursor.y * widthMm / 2)} mm`
               : 'Move the pointer over the wafer'}</output>
           <small>Cursor coordinates in mm from the wafer centre · +X right, +Y up</small></>}
           {!waferSpots.length && !sessionSpots.some(([, spot]) => spot.waferId === wafer) && <p className="wafer-empty">No measurement spots available.</p>}
           <div className="wafer-legend"><span><i className="wafer-legend-selected" />Selected</span><span><i className="wafer-legend-current" />Live spot</span><span><i className="wafer-legend-session" />In session</span></div>
-          <small>{storageDevice ? 'Schematic wafer map · Configured positions scaled to fit' : `Schematic wafer map · ${waferSpots.length} default spots`}
+          <small>{waferConfigurationKey ? 'Schematic wafer map · Configured positions scaled to fit' : `Schematic wafer map · ${waferSpots.length} default spots`}
             {' · '}{sessionSpots.filter(([, session]) => session.waferId === wafer && session.coordinatesMm).length} session spots</small>
         </section>
       </div>
+      <footer className="wafer-upload-footer">
+        <p role="status">{uploadMessage}</p>
+        <button type="button" className="wafer-scan-button" aria-haspopup="dialog" disabled={!sessionSpots.length}
+          onClick={previewUpload}>Confirm and upload measurement session to Bluesky</button>
+      </footer>
       {isConfigure && <div className="resize-handle" title="Resize wafer measurement tab" />}
+      {upload && <WaferSessionUploadDialog upload={upload} modeLabel={WAFER_MODES.find(({ id }) => id === mode)!.label}
+        onClose={() => setUpload(null)} onUploaded={(message) => { setUpload(null); setUploadMessage(message) }} />}
       {editing && <TechniqueEditor device={editing.device} technique={editing.technique} onClose={() => setEditing(null)}
         onSaved={() => { setEditing(null); setEditMessage('Technique parameters saved to the potentiostat queue.') }} />}
       {editingGas && <GasFlowEditor device={editingGas.device} gas={editingGas.gas} onClose={() => setEditingGas(null)}

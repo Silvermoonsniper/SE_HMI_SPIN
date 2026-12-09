@@ -62,6 +62,8 @@ def load_profiles() -> list[QueueProfile]:
             raise ValueError("Each Bluesky profile needs a label and tcp:// control address")
         if profile.document_format not in {"pickle", "json", "msgpack"}:
             raise ValueError("Unknown Bluesky document format")
+        if profile.documents is not None and not isinstance(profile.documents, str):
+            raise ValueError("The Bluesky document publisher address must be a string")
         ids.add(profile.id)
     return profiles
 
@@ -99,6 +101,7 @@ class QueueServer:
         self._catalog = None
         self._queue = None
         self._history = None
+        self._open_runs = None
 
     @property
     def client(self):
@@ -138,10 +141,21 @@ class QueueServer:
                 self._catalog = (catalog_version, _plans_with_defaults(plans.get("plans_allowed", {})),
                                  devices.get("devices_allowed", {}))
             running = self._queue[1].get("running_item")
+            run_list_uid = status.get("run_list_uid")
+            open_run_uids = None
+            if running and run_list_uid and self.profile.documents and not self.profile.notepad:
+                if self._open_runs is None or self._open_runs[0] != run_list_uid:
+                    try:
+                        runs = self.call("re_runs", option="open", reload=True)
+                        self._open_runs = (runs.get("run_list_uid", run_list_uid), [run["uid"] for run in runs["run_list"]])
+                    except QueueConflict:
+                        self._open_runs = (run_list_uid, None)
+                open_run_uids = self._open_runs[1]
             return {
                 "status": status,
                 "queue": [_plan_item_for_web(item) for item in self._queue[1].get("items", [])],
                 "running": _plan_item_for_web(running) if running else None,
+                "open_run_uids": open_run_uids,
                 "history": [_plan_item_for_web(item) for item in self._history[1]],
                 "plans": self._catalog[1],
                 "devices": self._catalog[2],

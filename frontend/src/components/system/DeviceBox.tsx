@@ -24,6 +24,7 @@ import {
   sendSelectedParam,
   fetchAndMergeLatestValuesOnce,
   hydrateDeviceFromNode,
+  storageScanCommand,
 } from './deviceUtils'
 
 export type DeviceTemplateKind = 'device' | 'drivable' | 'valve'
@@ -132,10 +133,8 @@ function StandardDeviceBox({ device, domId, isConfigure, left, top, width, heigh
   }
   const startCalibration = calibrationCommand('start')
   const stopCalibration = calibrationCommand('stop')
-  const scanCommand = (aliases: string[]) => aliases.map((alias) => commands.find((cmd) =>
-    cmd.replace(/_/g, '').toLowerCase() === alias)).find(Boolean)
-  const startScan = scanCommand(['scan', 'startscan', 'scanstart', 'start', 'go'])
-  const stopScan = scanCommand(['stopscan', 'scanstop', 'stop'])
+  const startScan = storageScanCommand(commands)
+  const stopScan = storageScanCommand(commands, 'stop')
 
   // Extra panel keys: live ∪ all_params, minus value/target (legacy renderExtra)
   const liveKeys = useMemo(

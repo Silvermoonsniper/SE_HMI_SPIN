@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { PlanItem, QueueState } from '../src/api/bluesky'
+import type { LiveRun, PlanItem, QueueState } from '../src/api/bluesky'
 
 test('Bluesky is built into a legacy layout and controls the selected QueueServer', async ({ page }) => {
   const calls: string[] = []
@@ -144,4 +144,51 @@ test('stored plans with empty argument mappings render and can be copied', async
   const copied = page.waitForRequest('**/api/bluesky/sample/command/add_batch')
   await history.getByRole('button', { name: 'Copy to queue' }).click()
   expect((await copied).postDataJSON()).toEqual({ items: [{ ...stored, args: [] }] })
+})
+
+test('plan progress follows the current run and stays indeterminate without a point total', async ({ page }) => {
+  const state: QueueState = { status: { manager_state: 'idle' }, plans: {}, devices: {}, queue: [], history: [], running: null }
+  const runs: LiveRun[] = []
+  let version = 0
+  await page.route('**/api/bluesky/servers', (route) => route.fulfill({ json: { servers: [
+    { id: 'sample', label: 'Sample Environment', user_group: 'primary', documents: true, notepad: false },
+  ] } }))
+  await page.route('**/api/bluesky/sample/state', (route) => route.fulfill({ json: state }))
+  await page.route('**/api/bluesky/sample/live?*', (route) => route.fulfill({ json: {
+    version: ++version, received: Date.now() / 1000, error: null, output: '', runs,
+    rows: [{ run: 'current-run', stream: 'baseline', seq: 10, time: 1, data: {} }],
+  } }))
+
+  await page.goto('/bluesky')
+  await expect(page.getByText('ZMQ online')).toBeVisible()
+  const progress = page.getByRole('progressbar', { name: 'Plan progress' })
+  await expect(progress).toHaveCount(0)
+  state.running = { name: 'scan', item_uid: 'plan' }
+  state.status.manager_state = 'executing_queue'
+  state.open_run_uids = []
+  await expect(progress).toBeVisible()
+  await expect(progress).not.toHaveAttribute('value')
+
+  const run: LiveRun = { start: { uid: 'current-run', scan_id: 24, num_points: 10 }, stop: null, primary_events: 0 }
+  runs.push(run, { start: { uid: 'other-run', num_points: 30 }, stop: null, primary_events: 27 })
+  state.open_run_uids = ['current-run']
+  await expect(progress).toHaveAttribute('max', '10')
+  await expect(progress).toHaveAttribute('value', '0')
+  run.primary_events = 4
+  await expect(progress).toHaveAttribute('value', '4')
+  await expect(page.getByText('4 / 10 points · 40%', { exact: true })).toBeVisible()
+  state.status.manager_state = 'paused'
+  await expect(page.getByText('Paused · 4 / 10 points · 40%', { exact: true })).toBeVisible()
+
+  state.status.manager_state = 'executing_queue'
+  state.running = { name: 'custom_plan', item_uid: 'new-plan' }
+  state.open_run_uids = ['new-run']
+  run.stop = { exit_status: 'success' }
+  runs.push({ start: { uid: 'new-run' }, stop: null, primary_events: 3 })
+  await expect(page.getByText('3 points recorded', { exact: true })).toBeVisible()
+  await expect(progress).not.toHaveAttribute('value')
+  state.status.manager_state = 'idle'
+  state.running = null
+  state.open_run_uids = null
+  await expect(progress).toHaveCount(0)
 })

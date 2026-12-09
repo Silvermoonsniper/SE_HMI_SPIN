@@ -1,7 +1,7 @@
 import { api } from '../../api/client'
 import type { DeviceInfo, DeviceParamsMap, LatestValue, LatestValues, ParamDataInfo } from '../../api/types'
 import { useAppStore } from '../../store/appStore'
-import { getParamInfoMap, resolveDeviceAddr } from './deviceUtils'
+import { getParamInfoMap, resolveDeviceAddr, storageScanCommand } from './deviceUtils'
 
 export interface MeasurementSpot {
   label: string
@@ -19,7 +19,23 @@ function accessibleName(info: DeviceInfo | undefined, name: string) {
     || info?.commands?.includes(param) || !!parameterInfo(info, param))
 }
 
-export const waferConfigurationParameter = (info: DeviceInfo | undefined) => accessibleName(info, 'wafer_configuration')
+export function waferConfigurationParameter(info: DeviceInfo | undefined, values?: LatestValues, device = '') {
+  return ['_wafer_configuration', 'wafer_configuration'].find((name) => values?.[`${device}.${name}`] !== undefined)
+    ?? accessibleName(info, 'wafer_configuration')
+}
+
+export function resolveWaferStorage(preferred: string | undefined, paired: string, described: string[], devices: DeviceParamsMap, values: LatestValues) {
+  if (preferred !== undefined) return preferred
+  const hasConfiguration = (device: string) => !!waferConfigurationParameter(devices[device], values, device)
+  if (paired && (described.includes(paired) || hasConfiguration(paired))) return paired
+  const withReading = described.find((device) => waferConfigurationParameter(undefined, values, device))
+  if (withReading) return withReading
+  for (const key of Object.keys(values)) {
+    const device = key.match(/^(.+)\._?wafer_configuration$/)?.[1]
+    if (device) return device
+  }
+  return described[0] ?? ''
+}
 
 export function techniqueParameters(info: DeviceInfo | undefined, values?: LatestValues, device = '') {
   const parameter = (name: string) => [`_${name}`, name].find((param) => values?.[`${device}.${param}`] !== undefined)
@@ -71,7 +87,9 @@ export function waferSourceOptions(devices: DeviceParamsMap) {
     ) || (/measurement.*(position|spot)|wafer/i.test(`${name} ${info.module_name ?? ''} ${info.original_name ?? ''}`)
       && (parameterInfo(info, 'target')?.datainfo?.type === 'string' || measurementSpots(info).length > 0))).map(([name]) => name),
     storage: entries.filter(([, info]) => (info.module_name ?? info.original_name) === 'storage'
-      && waferConfigurationParameter(info)).map(([name]) => name),
+      && (waferConfigurationParameter(info) || storageScanCommand(info.commands)))
+      .sort(([, a], [, b]) => Number(!!waferConfigurationParameter(b)) - Number(!!waferConfigurationParameter(a)))
+      .map(([name]) => name),
     gas: entries.filter(([, info]) => {
       const members = parameterInfo(info, 'value')?.datainfo?.members
       return members && !Array.isArray(members) && 'gas_list' in members && 'composition' in members && 'total_flow' in members

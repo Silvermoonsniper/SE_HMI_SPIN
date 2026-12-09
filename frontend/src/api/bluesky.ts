@@ -46,12 +46,14 @@ export interface QueueState {
     ip_kernel_state?: string
     worker_environment_exists?: boolean
     queue_stop_pending?: boolean
+    queue_autostart_enabled?: boolean
     plan_queue_mode?: { loop: boolean }
     pause_pending?: boolean
     items_in_queue?: number
   }
   queue: PlanItem[]
   running: PlanItem | null
+  open_run_uids?: string[] | null
   history: PlanItem[]
   plans: Record<string, PlanDescription>
   devices: Record<string, Values>
@@ -65,8 +67,12 @@ export interface ExperimentData {
 }
 
 export interface LiveRun {
-  start: Values & { uid: string; time?: number; scan_id?: number; plan_name?: string }
+  start: Values & {
+    uid: string; time?: number; scan_id?: number; plan_name?: string; num_points?: number
+    queue_server?: { queue_item_uid?: string }
+  }
   stop: (Values & { exit_status?: string }) | null
+  primary_events: number
 }
 
 export interface LiveRow {

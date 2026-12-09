@@ -28,6 +28,17 @@ body[data-configuration-mode="false"] .deco-box.wafer-measurement-tab { pointer-
 .wafer-id-options [aria-selected="true"] { font-weight: 700; }
 .wafer-id-options [role="option"]:hover, .wafer-id-options .is-active { background: #eaf2ff; color: #24599e; }
 .wafer-remove { align-self: flex-start; border: 0; background: transparent; color: #526b7f; font-size: 22px; cursor: pointer; padding: 0 2px; }
+.wafer-scan-button { flex: none; align-self: flex-end; border: 1px solid #255eb9; border-radius: 6px; padding: 7px 12px; background: #255eb9; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.wafer-scan-button:not(:disabled):hover { background: #17488f; }
+.wafer-scan-button:disabled { border-color: #b7c8d7; background: #e8eef4; color: #526b7f; cursor: default; }
+.wafer-scanned { flex: none; padding: 10px 20px; border-bottom: 1px solid #dae4ed; }
+.wafer-measurement-tab .wafer-scanned h4 { margin-bottom: 6px; }
+.wafer-scanned p { margin: 4px 0; color: #526b7f; }
+.wafer-scanned p[role="alert"] { color: #a62222; overflow-wrap: anywhere; }
+.wafer-scanned ul { display: flex; flex-wrap: wrap; gap: 6px; max-height: 84px; overflow: auto; margin: 0; padding: 2px; list-style: none; }
+.wafer-scanned li { min-width: 0; }
+.wafer-scanned button { max-width: 100%; overflow-wrap: anywhere; }
+.wafer-scanned button[aria-pressed="true"] { border-color: #255eb9; background: #eaf2ff; }
 .wafer-mode-tabs.layout-page-tabs { flex: none; padding: 8px 20px; border-bottom: 1px solid #dae4ed; background: #f8fafc; }
 .wafer-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 0.95fr); flex: 1; min-height: 0; overflow: auto; }
 .wafer-session { padding: 18px 20px; min-width: 0; overflow: auto; }
@@ -84,6 +95,22 @@ body[data-configuration-mode="false"] .deco-box.wafer-measurement-tab { pointer-
 .wafer-details-button.wafer-remove-technique-button:hover, .wafer-details-button.wafer-remove-technique-button:focus-visible,
 .wafer-technique-editor button.wafer-remove-technique-button:hover, .wafer-technique-editor button.wafer-remove-technique-button:focus-visible { background: #a51e1e; border-color: #a51e1e; }
 .wafer-technique-editor button:disabled { opacity: 0.5; cursor: default; }
+.wafer-upload-footer { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 20px; border-top: 1px solid #dae4ed; background: #f8fafc; }
+.wafer-upload-footer p { margin: 0; color: #267455; overflow-wrap: anywhere; min-width: 0; }
+.wafer-upload-dialog { position: fixed; inset: auto; margin: 0; width: min(680px, calc(100vw - 32px)); }
+.wafer-upload-dialog form { display: flex; flex-direction: column; max-height: calc(100vh - 50px); }
+.wafer-upload-dialog footer p { margin: 0 auto 0 0; overflow-wrap: anywhere; min-width: 0; }
+.wafer-upload-dialog footer button { flex-shrink: 0; }
+.wafer-upload-handle { cursor: move; user-select: none; }
+.wafer-upload-handle:focus-visible { outline: 2px solid #255eb9; outline-offset: -2px; }
+.wafer-upload-fields { min-height: 0; overflow: auto; }
+.wafer-upload-fields > p { margin: 0 0 12px; }
+.wafer-upload-spots { list-style-position: inside; margin: 0; padding: 0; }
+.wafer-upload-spots > li { padding: 10px 12px; margin-bottom: 8px; border: 1px solid #dce6ee; border-radius: 6px; overflow-wrap: anywhere; }
+.wafer-upload-spots li p { margin: 3px 0; }
+.wafer-upload-spots summary { color: #255eb9; cursor: pointer; }
+.wafer-upload-techniques { padding-left: 18px; }
+.wafer-upload-techniques pre { overflow: auto; margin: 4px 0 8px; }
 .wafer-draft-heading, .wafer-draft-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .wafer-draft-heading h4 { margin: 0; }
 .wafer-draft-fields { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid #dce6ee; border-radius: 6px; }

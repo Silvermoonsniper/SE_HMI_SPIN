@@ -207,6 +207,11 @@ export async function fetchAndMergeLatestValuesOnce(): Promise<void> {
 // Writes & commands
 // ---------------------------------------------------------------------------
 
+export function storageScanCommand(commands: string[] = [], action: 'start' | 'stop' = 'start') {
+  const aliases = action === 'start' ? ['scan', 'startscan', 'scanstart', 'start', 'go'] : ['stopscan', 'scanstop', 'stop']
+  return aliases.map((alias) => commands.find((command) => command.replace(/_/g, '').toLowerCase() === alias)).find(Boolean)
+}
+
 /**
  * Write one device parameter (legacy sendSelectedParam). Uses the backend
  * REST endpoint /api/device_parameter (the new frontend has no Spin socket).

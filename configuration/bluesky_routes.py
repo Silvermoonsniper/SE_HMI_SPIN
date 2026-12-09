@@ -78,7 +78,13 @@ class BlueskyRoutes:
             LOGGER.error("Invalid Bluesky server configuration")
             self.servers = {}
             self.config_error = True
-        self.documents: dict[str, LiveDocuments] = {}
+        # Subscribe before plans can start so opening the web page mid-scan
+        # still has the run's start document and stream descriptors.
+        self.documents = {
+            server_id: LiveDocuments(server.profile.documents, server.profile.document_format)
+            for server_id, server in self.servers.items()
+            if server.profile.documents and not server.profile.notepad
+        }
         self.experiments: dict[str, ExperimentData] = {}
         self.console_token = os.environ.get("BLUESKY_CONSOLE_TOKEN", "")
         self._add_routes()
@@ -200,10 +206,8 @@ class BlueskyRoutes:
                 raise HTTPException(409, "Live documents are disabled in notepad mode")
             with server.lock:
                 result = {"version": 0, "runs": [], "rows": [], "received": None, "error": None}
-                if profile.documents:
-                    if server_id not in self.documents:
-                        self.documents[server_id] = LiveDocuments(profile.documents, profile.document_format)
-                    result = self.documents[server_id].snapshot(after)
+                if documents := self.documents.get(server_id):
+                    result = documents.snapshot(after)
                 console = ""
                 if profile.info:
                     monitor = server.client.console_monitor

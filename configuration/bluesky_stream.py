@@ -110,7 +110,7 @@ class LiveDocuments:
         with self.lock:
             if name == "start":
                 uid = doc["uid"]
-                self.runs[uid] = {"start": browser_value(doc), "stop": None}
+                self.runs[uid] = {"start": browser_value(doc), "stop": None, "primary_events": 0}
                 if len(self.runs) > 20:
                     expired = next(iter(self.runs))
                     del self.runs[expired]
@@ -130,8 +130,12 @@ class LiveDocuments:
                         for i in range(max(0, len(seq) - self.rows.maxlen), len(seq))
                     )
                 for number, timestamp, values in samples:
-                    self.rows.append({"run": run, "stream": stream, "seq": int(number),
+                    number = int(number)
+                    self.rows.append({"run": run, "stream": stream, "seq": number,
                                       "time": browser_value(timestamp), "data": browser_value(values)})
+                    if stream == "primary":
+                        current = self.runs[run]
+                        current["primary_events"] = max(current["primary_events"], number)
             self.received = time.time()
             self.error = None
             self.version += 1
@@ -139,7 +143,7 @@ class LiveDocuments:
     def snapshot(self, after: int):
         with self.lock:
             return {"version": self.version, "received": self.received, "error": self.error,
-                    **({"runs": list(self.runs.values()), "rows": list(self.rows)} if after != self.version else {})}
+                    **({"runs": [run.copy() for run in self.runs.values()], "rows": list(self.rows)} if after != self.version else {})}
 
     def close(self):
         self.closed.set()

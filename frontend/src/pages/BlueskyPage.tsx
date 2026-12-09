@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { blueskyApi, type BlueskyServer, type PlanItem, type QueueState, type Values } from '../api/bluesky'
+import { blueskyApi, type BlueskyServer, type LiveRun, type PlanItem, type QueueState, type Values } from '../api/bluesky'
 import { Experiments } from '../components/bluesky/Experiments'
 import { KernelConsole } from '../components/bluesky/KernelConsole'
 import { LiveTable, type LiveState } from '../components/bluesky/LiveTable'
@@ -18,8 +18,31 @@ function deviceNames(devices: Record<string, Values>, parent = ''): string[] {
   })
 }
 
-function ControlBar({ state, live, busy, online, notepad, onAction }: {
-  state: QueueState; live: LiveState | null; busy: boolean; online: boolean; notepad: boolean; onAction: QueueAction
+function PlanProgress({ run, paused, documents, liveError }: {
+  run?: LiveRun; paused: boolean; documents: boolean; liveError: boolean
+}) {
+  const labelId = useId()
+  const detailsId = useId()
+  const points = run?.start.num_points
+  const received = run?.primary_events ?? 0
+  const total = points && Number.isSafeInteger(points) && points > 0 ? points : undefined
+  const completed = total === undefined ? undefined : Math.min(received, total)
+  const progress = total && completed !== undefined
+    ? `${completed} / ${total} points · ${Math.floor(completed / total * 100)}%`
+    : received ? `${received} points recorded` : 'Waiting for scan data'
+  const detail = documents ? liveError ? 'Live data unavailable' : progress : 'Document publisher unconfigured'
+
+  return <div className="bs-plan-progress" data-paused={paused}>
+    <div className="bs-plan-progress-label">
+      <strong id={labelId}>Plan progress</strong>
+      <span id={detailsId}>{paused ? 'Paused · ' : ''}{detail}</span>
+    </div>
+    <progress aria-labelledby={labelId} aria-describedby={detailsId} max={total} value={completed} />
+  </div>
+}
+
+function ControlBar({ state, live, liveError, busy, online, server, onAction }: {
+  state: QueueState; live: LiveState | null; liveError: string; busy: boolean; online: boolean; server: BlueskyServer; onAction: QueueAction
 }) {
   const { status, running } = state
   const idle = status.manager_state === 'idle'
@@ -27,11 +50,13 @@ function ControlBar({ state, live, busy, online, notepad, onAction }: {
   const active = status.manager_state === 'executing_queue'
   const environment = Boolean(status.worker_environment_exists)
   const writable = online && !busy
-  const controls = writable && !notepad && environment
-  const latestRun = live?.runs[live.runs.length - 1]
-  const run = latestRun && !latestRun.stop ? latestRun.start : null
-  const points = Number(run?.num_points ?? 100)
-  const received = live?.rows.reduce((latest, row) => row.run === run?.uid && row.stream === 'primary' ? Math.max(latest, row.seq) : latest, 0) || 0
+  const controls = writable && !server.notepad && environment
+  const planActive = online && !server.notepad && (running || active || paused)
+  const liveRun = planActive ? [...(live?.runs ?? [])].reverse().find(({ start, stop }) => !stop && (
+    state.open_run_uids?.includes(start.uid)
+      ?? (Boolean(running?.item_uid) && start.queue_server?.queue_item_uid === running?.item_uid)
+  )) : undefined
+  const run = liveRun?.start
 
   async function confirm(action: string, message: string) {
     if (await appConfirm(message, 'Bluesky Run Engine')) await onAction(action)
@@ -72,8 +97,8 @@ function ControlBar({ state, live, busy, online, notepad, onAction }: {
       {run?.time && <span>Started {new Date(run.time * 1000).toLocaleTimeString()}</span>}
       {running?.item_uid && <code className="bs-muted">{running.item_uid}</code>}
       {running && <details className="bs-run-details"><summary>Plan parameters</summary><pre>{pretty(running)}</pre></details>}
-      {run && points > 0 && <progress aria-label="Scan progress" max={points} value={Math.min(received, points)} />}
     </div>
+    {planActive && <PlanProgress run={liveRun} paused={paused} documents={server.documents} liveError={Boolean(liveError || live?.error)} />}
   </section>
 }
 
@@ -169,7 +194,7 @@ function ServerWorkspace({ server, active }: { server: BlueskyServer; active: bo
       </>}
     </nav>
     <div className="bs-view-content">
-      <ControlBar state={snapshot} live={live} busy={busy} online={online} notepad={server.notepad} onAction={onAction} />
+      <ControlBar state={snapshot} live={live} liveError={liveError} busy={busy} online={online} server={server} onAction={onAction} />
       {connectionError && <p className="bs-warning" role="status">{connectionError} <button type="button" onClick={() => setPollEpoch((value) => value + 1)}>Reconnect</button></p>}
       {actionError && <p className="bs-error bs-alert" role="alert">{actionError} <button type="button" onClick={() => setActionError('')}>Dismiss</button></p>}
       <div className="bs-engine" hidden={tab !== 'engine'}>
