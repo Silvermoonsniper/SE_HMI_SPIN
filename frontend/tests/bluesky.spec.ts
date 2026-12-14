@@ -80,7 +80,7 @@ test('Bluesky is built into a legacy layout and controls the selected QueueServe
   expect(saved['Legacy Layout']).not.toHaveProperty('pages')
 })
 
-test('connected layouts show only the selected page when switching to Bluesky', async ({ page }) => {
+test('connected layouts show canvas zoom controls on layout pages only', async ({ page }) => {
   await page.addInitScript(() => {
     const canvas = { devices: [], valveIcons: [], plots: [], connections: [] }
     const label = (text: string) => ({ id: 'caption', type: 'label', text, left: '20px', top: '20px', width: '240px' })
@@ -104,13 +104,24 @@ test('connected layouts show only the selected page when switching to Bluesky', 
   const measurement = page.getByRole('tab', { name: 'Measurement', exact: true })
   const bluesky = page.getByRole('tab', { name: 'Bluesky', exact: true })
   const blueskyPanel = page.locator('#layout-page-bluesky')
+  const zoom = page.getByRole('group', { name: 'Canvas zoom' })
+  const grid = canvas.locator('#device-grid')
 
   await expect(canvas.getByText('Main canvas')).toBeVisible()
+  await zoom.getByRole('button', { name: 'Zoom in' }).click()
+  await expect(grid).toHaveCSS('transform', 'matrix(1.1, 0, 0, 1.1, 0, 0)')
+  await zoom.getByRole('button', { name: 'Zoom out' }).click()
+  await zoom.getByRole('button', { name: 'Zoom out' }).click()
+  await expect(grid).toHaveCSS('transform', 'matrix(0.9, 0, 0, 0.9, 0, 0)')
+  await zoom.getByRole('button', { name: 'Reset view (90%)', exact: true }).click()
+  await expect(grid).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)')
   await measurement.click()
   await expect(canvas.getByText('Measurement canvas')).toBeVisible()
+  await expect(zoom).toBeVisible()
   await bluesky.click()
   await expect(blueskyPanel.getByRole('heading', { name: 'Bluesky' })).toBeVisible()
   await expect(canvas).toHaveCSS('display', 'none')
+  await expect(zoom).toBeHidden()
   await measurement.click()
   await expect(blueskyPanel).toBeHidden()
   await expect(canvas.getByText('Measurement canvas')).toBeVisible()

@@ -101,8 +101,10 @@ export default function SystemPage() {
   const [dataSaving, setDataSaving] = useState<DataSavingSnapshot>({ status: null, running: false })
   const [removedIds, setRemovedIds] = useState<Set<string>>(new Set())
 
-  // Editor (configure mode) state
-  const editorZoom = useEditorStore((s) => s.zoom)
+  const canvasZoom = useEditorStore((s) => s.zoom)
+  const zoomBy = useEditorStore((s) => s.zoomBy)
+
+  // Editor state
   const editorDecorations = useEditorStore((s) => s.decorations)
   const editorLayoutRef = useRef<LayoutData | null>(null)
   // On a tab switch the editor store still contains the outgoing canvas until it is seeded below.
@@ -133,6 +135,11 @@ export default function SystemPage() {
   const lastPointerRef = useRef({ left: 200, top: 80 })
   const imageInputRef = useRef<HTMLInputElement>(null)
   const imagePositionRef = useRef({ left: 100, top: 100 })
+
+  const resetCanvasView = () => {
+    useEditorStore.getState().resetZoom()
+    viewportRef.current?.scrollTo(0, 0)
+  }
 
   const openLayoutDocument = useCallback((document: LayoutData) => {
     setMeasurementSession(createMeasurementSession())
@@ -925,6 +932,7 @@ export default function SystemPage() {
       )}
 
       <LayoutPageTabs pages={pages} activeId={blueskyActive ? BLUESKY_PAGE_ID : activePageId} canEdit={isConfigure && !guiMode && !blueskyActive}
+        zoom={canvasZoom} onZoom={zoomBy} onResetView={resetCanvasView}
         onSelect={switchPage} onAdd={() => void handleAddPage()}
         onRename={() => void handleRenamePage()} onRemove={() => void handleRemovePage()}
         onSave={() => void handleSaveLayout()} />
@@ -953,7 +961,7 @@ export default function SystemPage() {
               height: 2000,
               position: 'relative',
               background: '#fdfdfd',
-              transform: `scale(${editorZoom})`,
+              transform: `scale(${canvasZoom})`,
               transformOrigin: '0 0',
             }}
           >
@@ -1037,14 +1045,8 @@ export default function SystemPage() {
         onUploadImage={handleUploadImage}
         onNewPlot={handleNewPlot}
         onCreateSavedPlot={(name) => { handleCreateSavedPlot(name) }}
-        onZoom={(delta) => useEditorStore.getState().zoomBy(delta)}
-        onResetView={() => {
-          useEditorStore.getState().resetZoom()
-          if (viewportRef.current) {
-            viewportRef.current.scrollLeft = 0
-            viewportRef.current.scrollTop = 0
-          }
-        }}
+        onZoom={zoomBy}
+        onResetView={resetCanvasView}
         onSaveLayout={handleSaveLayout}
         onLoadLayout={() => void handleLoadLayout()}
         onNewLayout={handleNewLayout}
