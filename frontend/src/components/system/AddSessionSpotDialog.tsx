@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { WaferMeasurementSession } from '../../api/types'
 import { useAppStore } from '../../store/appStore'
 import { techniqueRows } from './waferMeasurement'
+import { spotFlowError } from './waferSessionUpload'
 import { TechniqueDetails } from './TechniqueDetails'
 import { TechniqueParameterFields, techniqueParameterDraft, techniqueParameterPatch, type TechniqueFieldRule } from './TechniqueParameterFields'
 import { fallbackTechniqueSchemas, fetchTechniqueSchemas } from './spotTechniqueSchemas'
@@ -38,6 +39,11 @@ export function AddSessionSpotDialog({ preview, existing, editCoordinates, poten
   const ref = useRef<HTMLDialogElement>(null)
   const draftFields = useRef<HTMLFieldSetElement>(null)
   const [name, setName] = useState(preview.spotLabel)
+  const usePreviewFlows = preview.flowUnit?.trim().toLowerCase() === 'ml/min'
+  const initialArgon = usePreviewFlows ? String(preview.argonFlow ?? '') : ''
+  const initialNitrogen = usePreviewFlows ? String(preview.nitrogenFlow ?? '') : ''
+  const [argon, setArgon] = useState(initialArgon)
+  const [nitrogen, setNitrogen] = useState(initialNitrogen)
   const [coordinates, setCoordinates] = useState(() => {
     const point = preview.coordinatesMm
     return { x: String(point?.x ?? ''), y: String(point?.y ?? ''), z: String(point?.z ?? '') }
@@ -62,7 +68,8 @@ export function AddSessionSpotDialog({ preview, existing, editCoordinates, poten
   const changedCoordinates = editCoordinates && (['x', 'y', 'z'] as const).some((axis) =>
     coordinates[axis] !== String(preview.coordinatesMm?.[axis] ?? ''))
   const coordinate = (value: number | undefined) => value === undefined ? '—' : number.format(value)
-  const flow = (value: number | null) => value === null ? 'Unavailable' : `${number.format(value)} ${preview.flowUnit}`.trim()
+  const changedFlows = argon !== initialArgon || nitrogen !== initialNitrogen
+  const canSave = !existing || changedTechniques || changedName || changedCoordinates || changedFlows
 
   useEffect(() => {
     const dialog = ref.current
@@ -121,7 +128,12 @@ export function AddSessionSpotDialog({ preview, existing, editCoordinates, poten
     event.preventDefault()
     if (saving) return
     if (draft) { applyTechnique(); return }
-    if (existing && !changedTechniques && !changedName && !changedCoordinates) return
+    if (!canSave) return
+    if (changedFlows) {
+      if (!argon || !nitrogen) { setError('Enter both Argon and N₂ flows in ml/min.'); return }
+      const flowError = spotFlowError(Number(argon), Number(nitrogen))
+      if (flowError) { setError(flowError); return }
+    }
     if (!spotLabel) { setError('Enter a spot name.'); return }
     if ((!existing || changedName) && names.some((current) => current.trim().toLowerCase() === spotLabel.toLowerCase())) {
       setError('This wafer already has a session spot with that name. Choose another name.')
@@ -136,7 +148,12 @@ export function AddSessionSpotDialog({ preview, existing, editCoordinates, poten
     }
     setSaving(true)
     setError('')
-    try { await onSave({ ...preview, spotLabel, coordinatesMm, techniqueConfig: changedTechniques ? techniqueConfig : preview.techniqueConfig }) }
+    try {
+      await onSave({
+        ...preview, spotLabel, coordinatesMm, techniqueConfig: changedTechniques ? techniqueConfig : preview.techniqueConfig,
+        ...(changedFlows && { argonFlow: Number(argon), nitrogenFlow: Number(nitrogen), flowUnit: 'ml/min', flowSource: 'spot' }),
+      })
+    }
     catch (err) { setError(err instanceof Error ? err.message : String(err)) }
     finally { setSaving(false) }
   }
@@ -153,16 +170,24 @@ export function AddSessionSpotDialog({ preview, existing, editCoordinates, poten
           <input type="number" step="any" required aria-label={`Spot ${axis.toUpperCase()} (mm)`} value={coordinates[axis]} disabled={saving}
             onChange={(event) => setCoordinates({ ...coordinates, [axis]: event.target.value })} />
         </label>)}
-        <dl className="wafer-spot-preview">
-          {!editCoordinates && <>
+        {!editCoordinates && <dl className="wafer-spot-preview">
           <div><dt>X (mm)</dt><dd><output aria-label="Spot X (mm)">{coordinate(preview.coordinatesMm?.x)}</output></dd></div>
           <div><dt>Y (mm)</dt><dd><output aria-label="Spot Y (mm)">{coordinate(preview.coordinatesMm?.y)}</output></dd></div>
           {preview.coordinatesMm?.z !== undefined && <div><dt>Z (mm)</dt><dd><output aria-label="Spot Z (mm)">
             {coordinate(preview.coordinatesMm.z)}</output></dd></div>}
-          </>}
-          <div><dt>{preview.flowSource === 'target' ? 'Argon target flow' : 'Argon measured flow'}</dt><dd>{flow(preview.argonFlow)}</dd></div>
-          <div><dt>{preview.flowSource === 'target' ? 'N₂ target flow' : 'N₂ measured flow'}</dt><dd>{flow(preview.nitrogenFlow)}</dd></div>
-        </dl>
+        </dl>}
+        <fieldset className="wafer-draft-fields" disabled={saving}>
+          <legend>Gas flows for this spot</legend>
+          <label><span>Argon flow (ml/min)</span>
+            <input type="number" step="any" min="0" value={argon} placeholder="Enter flow"
+              onChange={(event) => { setArgon(event.target.value); setError('') }} />
+          </label>
+          <label><span>N₂ flow (ml/min)</span>
+            <input type="number" step="any" min="0" value={nitrogen} placeholder="Enter flow"
+              onChange={(event) => { setNitrogen(event.target.value); setError('') }} />
+          </label>
+          <small>Edited flows are saved with the layout and applied when Bluesky runs this spot.</small>
+        </fieldset>
         <div className="wafer-draft-heading">
           <h4>Technique settings</h4>
           <button type="button" disabled={saving || !!draft || loadingSchema} onClick={() => editTechnique()}>Add technique</button>
@@ -195,12 +220,12 @@ export function AddSessionSpotDialog({ preview, existing, editCoordinates, poten
           </div>
         </fieldset>}
         <p className="wafer-session-caption">{preview.positionSource === 'storage'
-          ? 'Changes are saved to the sample changer wafer configuration.'
+          ? 'Spot names, positions and techniques are saved to the sample changer.'
           : 'Coordinates are relative to the wafer centre on the schematic map.'}</p>
         {error && <p className="wafer-technique-editor-error" role="alert">{error}</p>}
       </div>
       <footer><button type="button" disabled={saving} onClick={onClose}>Cancel</button>
-        <button type="submit" disabled={saving || !!draft || (existing && !changedTechniques && !changedName && !changedCoordinates)}>
+        <button type="submit" disabled={saving || !!draft || !canSave}>
           {saving ? 'Saving…' : existing ? 'Save changes' : 'Add to measurement session'}</button></footer>
     </form>
   </dialog>, document.body)

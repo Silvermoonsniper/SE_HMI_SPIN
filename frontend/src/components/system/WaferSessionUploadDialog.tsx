@@ -140,7 +140,7 @@ export function WaferSessionUploadDialog({ upload, modeLabel, onClose, onUploade
               <p>{waferId ?? 'Wafer ID unavailable'}{storage && <> · {storage.position}</>}</p>
               {coordinatesMm && <p>X {number.format(coordinatesMm.x)} mm · Y {number.format(coordinatesMm.y)} mm
                 {coordinatesMm.z !== undefined && ` · Z ${number.format(coordinatesMm.z)} mm`}</p>}
-              <p>{flowSource === 'target' ? 'Target flows' : flowSource === 'measured' ? 'Measured flows' : 'Gas flows'}
+              <p>{flowSource === 'spot' ? 'Spot flows' : flowSource === 'target' ? 'Target flows' : flowSource === 'measured' ? 'Measured flows' : 'Gas flows'}
                 {' · '}Ar {flow(argonFlow)} · N₂ {flow(nitrogenFlow)}</p>
               {protocol && <details><summary>{protocol.techniques.map(({ name }) => name).join(' → ')}</summary>
                 <ol className="wafer-upload-techniques">{protocol.techniques.map(({ name, parameters }, index) => <li key={index}>

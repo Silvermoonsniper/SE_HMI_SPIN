@@ -12,6 +12,12 @@ export interface SessionUploadSpot {
   storage?: Pick<ConfiguredWaferSpot, 'position' | 'deviceLabel'>
 }
 
+export function spotFlowError(argon: number, nitrogen: number) {
+  if (![argon, nitrogen].every((flow) => Number.isFinite(flow) && flow >= 0) || argon + nitrogen > 3000) {
+    return 'Gas flows must be non-negative and total at most 3000 ml/min.'
+  }
+}
+
 function prepareSpot({ id, session, storage }: SessionUploadSpot) {
   const { waferId, coordinatesMm, argonFlow, nitrogenFlow, flowUnit, spotLabel } = session
   const protocol = waferSpotProtocol(session.techniqueConfig)
@@ -24,9 +30,8 @@ function prepareSpot({ id, session, storage }: SessionUploadSpot) {
   if (argonFlow === null || nitrogenFlow === null || flowUnit?.trim().toLowerCase() !== 'ml/min') {
     return blocked('Argon and nitrogen flow settings are required in ml/min.')
   }
-  if (![argonFlow, nitrogenFlow].every((flow) => Number.isFinite(flow) && flow >= 0) || argonFlow + nitrogenFlow > 3000) {
-    return blocked('Gas flows must be non-negative and total at most 3000 ml/min.')
-  }
+  const flowError = spotFlowError(argonFlow, nitrogenFlow)
+  if (flowError) return blocked(flowError)
 
   return { ...preview, error: null, measurement: {
     waferId,

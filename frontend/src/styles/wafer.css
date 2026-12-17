@@ -1,10 +1,12 @@
-.wafer-measurement-tab {
+.deco-box.wafer-measurement-tab {
+  --wafer-inset: 20px;
+  --wafer-header-bg: #f5f8fc;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   min-width: 620px;
   min-height: 430px;
-  border: 1px solid #bdcddd;
+  border: 1px solid #9db4ca;
   border-radius: 12px;
   background: #fff;
   color: #20354a;
@@ -14,34 +16,53 @@
 }
 body[data-configuration-mode="false"] .deco-box.wafer-measurement-tab { pointer-events: auto !important; }
 .wafer-measurement-tab * { box-sizing: border-box; }
-.wafer-header { display: flex; align-items: center; gap: 20px; padding: 16px 20px; border-bottom: 1px solid #dae4ed; background: #f8fafc; }
+.wafer-header, .wafer-scanned, .wafer-mode-tabs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding-inline: var(--wafer-inset);
+  background: var(--wafer-header-bg);
+}
+.wafer-header { gap: 14px; padding-block: 18px 12px; }
 .configure-layout .wafer-header { cursor: move; }
-.wafer-eyebrow { color: #6b859b; font-size: 10px; letter-spacing: 1.6px; font-weight: 700; }
-.wafer-header h3 { margin: 2px 0 0; font-size: 18px; white-space: nowrap; }
-.wafer-spot-select { position: relative; display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; font-size: 11px; font-weight: 600; }
+.wafer-header h3 { margin: 0 auto 0 0; font-size: 18px; white-space: nowrap; }
+.wafer-spot-select { position: relative; display: flex; align-items: center; gap: 10px; flex: 0 1 350px; min-width: 0; white-space: nowrap; font-weight: 600; }
 .wafer-id-trigger { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; width: 100%; min-width: 0; border: 1px solid #b7c8d7; border-radius: 6px; padding: 7px 10px; background: #fff; color: #20354a; font: 12px/1.45 Arial, sans-serif; cursor: pointer; }
 .wafer-id-trigger span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wafer-id-trigger::after { content: ''; width: 6px; height: 6px; flex: none; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
 .wafer-id-trigger:disabled { color: #647c90; cursor: default; }
-.wafer-id-options { position: absolute; z-index: 4; inset: calc(100% + 4px) 0 auto; max-height: 214px; background: #fff; border: 1px solid #b7c8d7; border-radius: 6px; box-shadow: 0 5px 16px #1e3a5026; font-size: 12px; font-weight: 400; }
+.wafer-id-options { position: absolute; z-index: 4; inset: calc(100% + 4px) 0 auto; max-height: 214px; white-space: normal; background: #fff; border: 1px solid #b7c8d7; border-radius: 6px; box-shadow: 0 5px 16px #1e3a5026; font-size: 12px; font-weight: 400; }
 .wafer-id-options [role="option"] { padding: 7px 10px; overflow-wrap: anywhere; cursor: pointer; }
 .wafer-id-options [aria-selected="true"] { font-weight: 700; }
 .wafer-id-options [role="option"]:hover, .wafer-id-options .is-active { background: #eaf2ff; color: #24599e; }
-.wafer-remove { align-self: flex-start; border: 0; background: transparent; color: #526b7f; font-size: 22px; cursor: pointer; padding: 0 2px; }
+.wafer-remove { border: 0; background: transparent; color: #526b7f; font-size: 22px; cursor: pointer; padding: 0 2px; }
 .wafer-scan-button { flex: none; align-self: flex-end; border: 1px solid #255eb9; border-radius: 6px; padding: 7px 12px; background: #255eb9; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
 .wafer-scan-button:not(:disabled):hover { background: #17488f; }
 .wafer-scan-button:disabled { border-color: #b7c8d7; background: #e8eef4; color: #526b7f; cursor: default; }
-.wafer-scanned { flex: none; padding: 10px 20px; border-bottom: 1px solid #dae4ed; }
-.wafer-measurement-tab .wafer-scanned h4 { margin-bottom: 6px; }
-.wafer-scanned p { margin: 4px 0; color: #526b7f; }
+.wafer-scanned { flex-wrap: wrap; gap: 6px 12px; padding-block: 2px 12px; }
+.wafer-measurement-tab .wafer-scanned h4 { margin: 0; }
+.wafer-scanned p { margin: 0; color: #526b7f; }
 .wafer-scanned p[role="alert"] { color: #a62222; overflow-wrap: anywhere; }
-.wafer-scanned ul { display: flex; flex-wrap: wrap; gap: 6px; max-height: 84px; overflow: auto; margin: 0; padding: 2px; list-style: none; }
+.wafer-scanned ul { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 240px; min-width: 0; max-height: 84px; overflow: auto; margin: 0; padding: 2px; list-style: none; }
 .wafer-scanned li { min-width: 0; }
 .wafer-scanned button { max-width: 100%; overflow-wrap: anywhere; }
 .wafer-scanned button[aria-pressed="true"] { border-color: #255eb9; background: #eaf2ff; }
-.wafer-mode-tabs.layout-page-tabs { flex: none; padding: 8px 20px; border-bottom: 1px solid #dae4ed; background: #f8fafc; }
+.wafer-mode-tabs { gap: 24px; box-shadow: inset 0 -1px #ccd9e6; }
+.wafer-mode-tabs button {
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: #526b7f;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wafer-mode-tabs button:hover { color: #17488f; }
+.wafer-mode-tabs button[aria-selected="true"] { border-color: #255eb9; color: #184fa5; }
+.wafer-mode-tabs button:focus-visible { outline: 2px solid #255eb9; outline-offset: 2px; }
 .wafer-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 0.95fr); flex: 1; min-height: 0; overflow: auto; }
-.wafer-session { padding: 18px 20px; min-width: 0; overflow: auto; }
+.wafer-session { padding: 18px var(--wafer-inset); min-width: 0; overflow: auto; overflow-wrap: anywhere; }
 .wafer-measurement-tab h4 { margin: 0 0 12px; font-size: 13px; font-weight: 700; }
 .wafer-section-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .wafer-live { border-radius: 20px; padding: 2px 8px; background: #e8f5ef; color: #267455; font-size: 10px; }
@@ -150,7 +171,7 @@ body[data-configuration-mode="false"] .deco-box.wafer-measurement-tab { pointer-
 .wafer-empty { color: #6d8294; font-size: 12px; margin: 8px 0; }
 .wafer-measurement-tab.configure-layout:hover > .resize-handle { display: block; z-index: 3; }
 
-:is(.wafer-session, .wafer-technique, .wafer-id-options, .wafer-preview-techniques, .wafer-add-spot-dialog) {
+:is(.wafer-id-options, .wafer-preview-techniques, .wafer-add-spot-dialog) {
   overflow-y: scroll;
   scrollbar-gutter: stable;
 }

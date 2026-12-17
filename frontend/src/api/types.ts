@@ -127,7 +127,7 @@ export interface WaferMeasurementSession {
   spotValue?: string
   coordinatesMm?: { x: number; y: number; z?: number }
   positionSource?: 'schematic' | 'clicked' | 'storage'
-  flowSource?: 'target' | 'measured'
+  flowSource?: 'target' | 'measured' | 'spot'
   storageLink?: { device: string; position: string }
 }
 
@@ -172,7 +172,11 @@ export interface LayoutDecorationEntry {
     waferDiametersMm?: Record<string, number>
     waferDimensionsMm?: Record<string, { length: number; width: number }>
     sessions?: Record<string, WaferMeasurementSession>
-    spotOverrides?: Record<string, { spotLabel?: string; techniqueConfig?: unknown }>
+    spotOverrides?: Record<string, {
+      spotLabel?: string
+      techniqueConfig?: unknown
+      gasFlows?: Pick<WaferMeasurementSession, 'argonFlow' | 'nitrogenFlow' | 'flowUnit' | 'flowSource'>
+    }>
   }
 }
 

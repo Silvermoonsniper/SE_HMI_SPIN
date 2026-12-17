@@ -84,6 +84,13 @@ for (const mode of ['configure', 'connect']) {
       await materials.click()
       await spot.click()
       await expect(editDialog).toBeVisible()
+      await editDialog.getByLabel('Argon flow (ml/min)').fill('10')
+      await editDialog.getByLabel('N₂ flow (ml/min)').fill('0')
+      await editDialog.getByRole('button', { name: 'Save changes' }).click()
+      await expect(editDialog).toBeHidden()
+      await spot.click()
+      await expect(editDialog.getByLabel('Argon flow (ml/min)')).toHaveValue('10')
+      await expect(editDialog.getByLabel('N₂ flow (ml/min)')).toHaveValue('0')
     })
   }
 }
@@ -137,6 +144,10 @@ test('the wafer tab scans storage and lets the operator select a scanned wafer',
   const scan = page.getByRole('button', { name: 'Scan wafer sample' })
   const scanned = page.getByRole('region', { name: 'Scanned wafers' })
   await expect(scanned.getByText('No scanned wafers.')).toBeVisible()
+  await expect(scanned).toHaveCSS('padding-left', '20px')
+  await expect(scanned).toHaveCSS('margin-left', '0px')
+  await expect(page.getByRole('tablist', { name: 'Wafer measurement mode' })).toHaveCSS('margin-right', '0px')
+  await expect(page.getByLabel('Wafer measurement tab', { exact: true })).toHaveCSS('overflow', 'hidden')
   await expect(scan).toHaveCSS('color', 'rgb(255, 255, 255)')
   await expect(scan).toHaveCSS('background-color', 'rgb(37, 94, 185)')
   await scan.click()
@@ -181,6 +192,7 @@ test('a movable session preview reconfirms the complete Bluesky batch before upl
       param_info: [{ value: flow, target: flow }] },
   }
   const batches: PlanItem[][] = []
+  const hardwareWrites: string[] = []
   await page.routeWebSocket('**/ws', (socket) => socket.send(JSON.stringify({ type: 'snapshot', values })))
   await page.route('**/c/device_params.json', (route) => route.fulfill({ json: devices }))
   await page.route('http://127.0.0.1:5174/api/**', (route) => route.fulfill({
@@ -189,6 +201,10 @@ test('a movable session preview reconfirms the complete Bluesky batch before upl
   await page.route('**/api/bluesky/servers', (route) => route.fulfill({ json: { servers: [
     { id: 'beamline', label: 'Beamline' }, { id: 'ascend', label: 'ASCEND' },
   ] } }))
+  await page.route('**/api/{wafer_spots,device_parameter,send_request}', (route) => {
+    hardwareWrites.push(route.request().url())
+    return route.fulfill({ status: 400, json: { error: 'Unexpected write' } })
+  })
   await page.route('**/api/bluesky/*/state', (route) => route.fulfill({ json: {
     status: { manager_state: 'idle' }, plans: route.request().url().endsWith('/ascend/state')
       ? { ascend_sample_change: {}, ascend_run_potentiostat: {} } : {},
@@ -211,6 +227,27 @@ test('a movable session preview reconfirms the complete Bluesky batch before upl
   }, layout)
   await page.goto('/system')
 
+  const marker = page.getByRole('button', { name: 'Session spot Centre' })
+  const edit = page.getByRole('dialog', { name: 'Edit measurement session spot' })
+  const argon = edit.getByLabel('Argon flow (ml/min)')
+  const nitrogen = edit.getByLabel('N₂ flow (ml/min)')
+  await marker.click()
+  await expect(argon).toHaveValue('15')
+  await expect(nitrogen).toHaveValue('5')
+  await argon.fill('3000')
+  await edit.getByRole('button', { name: 'Save changes' }).click()
+  await expect(edit.getByRole('alert')).toContainText('at most 3000 ml/min')
+  await argon.fill('12.5')
+  await nitrogen.fill('7')
+  await edit.getByRole('button', { name: 'Save changes' }).click()
+  await expect(edit).toBeHidden()
+  await marker.click()
+  await expect(argon).toHaveValue('12.5')
+  await expect(nitrogen).toHaveValue('7')
+  await argon.fill('99')
+  await edit.getByRole('button', { name: 'Cancel', exact: true }).click()
+  expect(hardwareWrites).toEqual([])
+
   const open = page.getByRole('button', { name: 'Confirm and upload measurement session to Bluesky' })
   const dialog = page.getByRole('dialog', { name: 'Measurement session preview' })
   await open.click()
@@ -224,7 +261,8 @@ test('a movable session preview reconfirms the complete Bluesky batch before upl
   const rows = dialog.getByRole('list', { name: 'Measurement session preview spots' }).locator(':scope > li')
   await expect(rows).toHaveCount(2)
   await expect(rows.nth(0)).toContainText('Centre')
-  await expect(rows.nth(0)).toContainText('Ar 15 ml/min · N₂ 5 ml/min')
+  await expect(rows.nth(0)).toContainText('Ar 12.5 ml/min · N₂ 7 ml/min')
+  await expect(rows.nth(1)).toContainText('Ar 15 ml/min · N₂ 5 ml/min')
   await expect(rows.nth(1)).toContainText('wafer_002')
   await rows.nth(0).getByText('CV → OCV').click()
   await expect(rows.nth(0).locator('pre').first()).toContainText('"cycles": 3')
@@ -256,7 +294,8 @@ test('a movable session preview reconfirms the complete Bluesky batch before upl
     ['ascend_sample_change', 'wafer_002_measurement_position_2'],
     ['ascend_run_potentiostat', 'wafer_002_measurement_position_2'],
   ])
-  expect(batches[1][0].kwargs).toMatchObject({ argon_flow: 15, n2_flow: 5 })
+  expect(batches[1][0].kwargs).toMatchObject({ argon_flow: 12.5, n2_flow: 7 })
+  expect(batches[1][2].kwargs).toMatchObject({ argon_flow: 15, n2_flow: 5 })
   expect(JSON.parse(batches[1][3].kwargs?.wafer_configuration as string)).toEqual(configuration)
 })
 

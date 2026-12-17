@@ -26,6 +26,8 @@ import { useEditorStore } from '../store/editorStore'
 import { ConnectionLayer } from '../components/editor/ConnectionLayer'
 import { DecorationBox } from '../components/editor/DecorationBox'
 import { WaferMeasurementTab } from '../components/system/WaferMeasurementTab'
+import { MeasurementProgressTab } from '../components/system/MeasurementProgressTab'
+import { useMeasurementProgress } from '../components/bluesky/measurementProgress'
 import { CanvasCreateMenu, type CanvasCreateRequest } from '../components/editor/CanvasCreateMenu'
 import { readLayoutImage } from '../components/editor/imageUpload'
 import { fetchLayoutByName, hydrateDeviceMetadataFromLayout, loadLayoutFromFile, saveLayout } from '../components/editor/layoutPersistence'
@@ -109,6 +111,7 @@ export default function SystemPage() {
   const editorLayoutRef = useRef<LayoutData | null>(null)
   // On a tab switch the editor store still contains the outgoing canvas until it is seeded below.
   const activeDecorations = editorLayoutRef.current === layout ? editorDecorations : layout.decorations ?? []
+  const progress = useMeasurementProgress(!blueskyActive && activeDecorations.some((deco) => deco.type === 'measurement_progress_tab'))
   const hasMeasurementGraph = activeDecorations.some((decoration) => decoration.type === 'measurement_graph')
     || (activePageId !== MAIN_PAGE_ID && mainPageRef.current.decorations?.some((decoration) => decoration.type === 'measurement_graph'))
     || pages.some((page) => page.id !== activePageId && page.layout?.decorations?.some((decoration) => decoration.type === 'measurement_graph'))
@@ -119,7 +122,6 @@ export default function SystemPage() {
   const setDeviceGeometry = useEditorStore((s) => s.setDeviceGeometry)
   const updateValveIcon = useEditorStore((s) => s.updateValveIcon)
   const addDecoration = useEditorStore((s) => s.addDecoration)
-  const clearEditor = useEditorStore((s) => s.clearAll)
   const setEditorSelected = useEditorStore((s) => s.setSelected)
 
   const [extraDevices, setExtraDevices] = useState<LayoutDeviceEntry[]>([])
@@ -142,6 +144,7 @@ export default function SystemPage() {
   }
 
   const openLayoutDocument = useCallback((document: LayoutData) => {
+    useEditorStore.getState().resetZoom()
     setMeasurementSession(createMeasurementSession())
     hydrateDeviceMetadataFromLayout(document)
     const main = layoutCanvas(document)
@@ -222,11 +225,12 @@ export default function SystemPage() {
       const id = d.id || `box-${deviceDomId(d.deviceKey || d.device)}`
       deviceGeo[id] = { left: parsePx(d.left) ?? 20, top: parsePx(d.top) ?? 20, width: parsePx(d.width), height: parsePx(d.height) }
     })
-    // deviceGeometry must fully replace (clear first).
+    // Replace page contents together. Zoom belongs to the whole layout.
     editorLayoutRef.current = layout
-    clearEditor()
-    useEditorStore.setState({ deviceGeometry: deviceGeo })
     useEditorStore.setState({
+      deviceGeometry: deviceGeo,
+      plotGeometry: {},
+      selectedId: null,
       decorations: layout.decorations ?? [],
       connections: layout.connections ?? [],
       valveIcons: layout.valveIcons ?? [],
@@ -234,7 +238,7 @@ export default function SystemPage() {
     setRemovedIds(new Set())
     setExtraDevices([])
     lastPointerRef.current = { left: 200, top: 80 }
-  }, [layout, clearEditor])
+  }, [layout])
 
   // Hydrate all devices referenced by the layout once it is known.
   useEffect(() => {
@@ -581,13 +585,18 @@ export default function SystemPage() {
 
   const handleAddDecoration = (type: string, pos: { left: number; top: number }) => {
     const id = `deco-${Date.now()}`
+    const sizes: Record<string, [number, number]> = {
+      measurement_graph: [720, 550], wafer_measurement_tab: [780, 640], measurement_progress_tab: [610, 380],
+      line: [120, 12], switch: [80, 80],
+    }
+    const [width, height] = sizes[type] ?? [100, 24]
     const deco: LayoutDecorationEntry = {
       id,
       type,
       left: `${pos.left}px`,
       top: `${pos.top}px`,
-      width: type === 'measurement_graph' ? '720px' : type === 'wafer_measurement_tab' ? '780px' : type === 'line' ? '120px' : type === 'switch' ? '80px' : '100px',
-      height: type === 'measurement_graph' ? '550px' : type === 'wafer_measurement_tab' ? '640px' : type === 'line' ? '12px' : type === 'switch' ? '80px' : '24px',
+      width: `${width}px`,
+      height: `${height}px`,
       color: '#cccccc',
       text: type === 'label' ? 'Label' : '',
       fontFamily: type === 'label' ? 'Arial, sans-serif' : '',
@@ -855,8 +864,9 @@ export default function SystemPage() {
         if (Number.isFinite(l)) minLeft = Math.min(minLeft, l)
         if (Number.isFinite(t)) minTop = Math.min(minTop, t)
       })
-      if (Number.isFinite(minLeft)) viewport.scrollLeft = Math.max(0, minLeft - 40)
-      if (Number.isFinite(minTop)) viewport.scrollTop = Math.max(0, minTop - 40)
+      const zoom = useEditorStore.getState().zoom
+      if (Number.isFinite(minLeft)) viewport.scrollLeft = Math.max(0, minLeft * zoom - 40)
+      if (Number.isFinite(minTop)) viewport.scrollTop = Math.max(0, minTop * zoom - 40)
     })
     return () => cancelAnimationFrame(raf)
   }, [layout])
@@ -1019,15 +1029,20 @@ export default function SystemPage() {
                 }}
               />
             ))}
-            {activeDecorations.map((deco) => (
-              deco.type === 'wafer_measurement_tab'
-                ? <WaferMeasurementTab key={deco.id} decoration={deco} isConfigure={isConfigure} onGeometryChange={(id, geo) => setDeviceGeometry(id, geo)} onSaveSession={persistWaferSession} />
-                : deco.type === 'measurement_graph'
-                  ? <MeasurementGraph key={deco.id} decoration={deco} isConfigure={isConfigure} preferredDevices={graphDevices}
-                    session={measurementSession} viewKey={JSON.stringify([activePageId, deco.id])}
-                    onRemove={removeElement} onGeometryChange={(id, geo) => setDeviceGeometry(id, geo)} />
-                  : <DecorationBox key={deco.id} decoration={deco} isConfigure={isConfigure} onGeometryChange={(id, geo) => setDeviceGeometry(id, geo)} />
-            ))}
+            {activeDecorations.map((deco) => {
+              const props = { decoration: deco, isConfigure, onGeometryChange: setDeviceGeometry }
+              switch (deco.type) {
+                case 'wafer_measurement_tab':
+                  return <WaferMeasurementTab key={deco.id} {...props} onSaveSession={persistWaferSession} />
+                case 'measurement_progress_tab':
+                  return <MeasurementProgressTab key={deco.id} {...props} progress={progress} onRemove={removeElement} />
+                case 'measurement_graph':
+                  return <MeasurementGraph key={deco.id} {...props} preferredDevices={graphDevices}
+                    session={measurementSession} viewKey={JSON.stringify([activePageId, deco.id])} onRemove={removeElement} />
+                default:
+                  return <DecorationBox key={deco.id} {...props} />
+              }
+            })}
             {Object.values(plotPanels).filter((p) => p.pageId === activePageId).map((p) => (
               <PlotPanel key={p.id} panel={p} isConfigure={isConfigure} onRemove={handleRemovePlot} />
             ))}

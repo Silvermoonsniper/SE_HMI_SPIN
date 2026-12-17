@@ -1009,6 +1009,7 @@
           "_hold",
           "_queue",
           "_history",
+          "_item_schema",
           "_queue_length",
           "_current_item",
           "_current_technique",
@@ -1127,6 +1128,16 @@
               },
               "readonly": true,
               "group": "progress"
+            }
+          },
+          {
+            "_item_schema": {
+              "description": "JSON Schema of a queue item as accepted by submit: one variant per technique of this instrument, selected by the technique member",
+              "datainfo": {
+                "type": "string"
+              },
+              "readonly": true,
+              "constant": "{\"$defs\": {\"CAItem\": {\"additionalProperties\": false, \"properties\": {\"id\": {\"minLength\": 1, \"title\": \"Id\", \"type\": \"string\"}, \"technique\": {\"const\": \"CA\", \"title\": \"Technique\", \"type\": \"string\"}, \"parameters\": {\"$ref\": \"#/$defs/Chronoamperometry\"}}, \"required\": [\"technique\"], \"title\": \"CAItem\", \"type\": \"object\"}, \"CPItem\": {\"additionalProperties\": false, \"properties\": {\"id\": {\"minLength\": 1, \"title\": \"Id\", \"type\": \"string\"}, \"technique\": {\"const\": \"CP\", \"title\": \"Technique\", \"type\": \"string\"}, \"parameters\": {\"$ref\": \"#/$defs/Chronopotentiometry\"}}, \"required\": [\"technique\"], \"title\": \"CPItem\", \"type\": \"object\"}, \"CVItem\": {\"additionalProperties\": false, \"properties\": {\"id\": {\"minLength\": 1, \"title\": \"Id\", \"type\": \"string\"}, \"technique\": {\"const\": \"CV\", \"title\": \"Technique\", \"type\": \"string\"}, \"parameters\": {\"$ref\": \"#/$defs/CyclicVoltammetry\"}}, \"required\": [\"technique\"], \"title\": \"CVItem\", \"type\": \"object\"}, \"Chronoamperometry\": {\"additionalProperties\": false, \"description\": \"CA: hold constant potential(s) and record the current.\\n\\nSequence: optional pre-step (once), then ``cycles`` times step 1 and the\\noptional step 2; a duration of 0 disables an optional step.\", \"properties\": {\"cycles\": {\"default\": 1, \"description\": \"Number of times the sequence is executed\", \"maximum\": 100000, \"minimum\": 1, \"title\": \"Cycles\", \"type\": \"integer\"}, \"potential_reference\": {\"default\": \"reference_electrode\", \"description\": \"Reference for all potential settings and potential limits\", \"enum\": [\"reference_electrode\", \"open_circuit\"], \"title\": \"Potential Reference\", \"type\": \"string\"}, \"current_range\": {\"default\": 1.0, \"description\": \"Largest expected abs(current); the hardware current range is chosen to cover it [A]\", \"minimum\": 0, \"title\": \"Current Range\", \"type\": \"number\"}, \"current_autorange\": {\"default\": true, \"description\": \"Let the hardware switch current ranges automatically; current_range is then the start range\", \"title\": \"Current Autorange\", \"type\": \"boolean\"}, \"sample_period\": {\"default\": 1.0, \"description\": \"Requested time between two samples [s]\", \"maximum\": 3600, \"minimum\": 0.0001, \"title\": \"Sample Period\", \"type\": \"number\"}, \"record_delta_current\": {\"default\": 0, \"description\": \"Additionally record a sample whenever the current changed by this much; 0 disables it. Hardware without this feature ignores it [A]\", \"minimum\": 0, \"title\": \"Record Delta Current\", \"type\": \"number\"}, \"pre_step_potential\": {\"default\": 0, \"description\": \"Conditioning potential before step 1 [V]\", \"title\": \"Pre Step Potential\", \"type\": \"number\"}, \"pre_step_duration\": {\"default\": 0, \"description\": \"Duration of the pre-step; 0 disables it [s]\", \"minimum\": 0, \"title\": \"Pre Step Duration\", \"type\": \"number\"}, \"step1_potential\": {\"default\": 0, \"description\": \"Potential of step 1 [V]\", \"title\": \"Step1 Potential\", \"type\": \"number\"}, \"step1_duration\": {\"default\": 10, \"description\": \"Duration of step 1 [s]\", \"minimum\": 0, \"title\": \"Step1 Duration\", \"type\": \"number\"}, \"step2_potential\": {\"default\": 0, \"description\": \"Potential of step 2 [V]\", \"title\": \"Step2 Potential\", \"type\": \"number\"}, \"step2_duration\": {\"default\": 0, \"description\": \"Duration of step 2; 0 disables it [s]\", \"minimum\": 0, \"title\": \"Step2 Duration\", \"type\": \"number\"}, \"current_limit\": {\"default\": 0, \"description\": \"Stop when abs(current) exceeds this value [A]\", \"minimum\": 0, \"title\": \"Current Limit\", \"type\": \"number\"}, \"current_limit_enable\": {\"default\": false, \"description\": \"Enable the current limit\", \"title\": \"Current Limit Enable\", \"type\": \"boolean\"}}, \"title\": \"Chronoamperometry\", \"type\": \"object\"}, \"Chronopotentiometry\": {\"additionalProperties\": false, \"description\": \"CP: apply constant current(s) and record the potential (basis of GCPL).\\n\\nSequence as in CA. Some hardware (e.g. BioLogic) requires ``current_autorange=False``.\", \"properties\": {\"cycles\": {\"default\": 1, \"description\": \"Number of times the sequence is executed\", \"maximum\": 100000, \"minimum\": 1, \"title\": \"Cycles\", \"type\": \"integer\"}, \"potential_reference\": {\"default\": \"reference_electrode\", \"description\": \"Reference for all potential settings and potential limits\", \"enum\": [\"reference_electrode\", \"open_circuit\"], \"title\": \"Potential Reference\", \"type\": \"string\"}, \"current_range\": {\"default\": 1.0, \"description\": \"Largest expected abs(current); the hardware current range is chosen to cover it [A]\", \"minimum\": 0, \"title\": \"Current Range\", \"type\": \"number\"}, \"current_autorange\": {\"default\": true, \"description\": \"Let the hardware switch current ranges automatically; current_range is then the start range\", \"title\": \"Current Autorange\", \"type\": \"boolean\"}, \"sample_period\": {\"default\": 1.0, \"description\": \"Requested time between two samples [s]\", \"maximum\": 3600, \"minimum\": 0.0001, \"title\": \"Sample Period\", \"type\": \"number\"}, \"record_delta_potential\": {\"default\": 0, \"description\": \"Additionally record a sample whenever the potential changed by this much; 0 disables it. Hardware without this feature ignores it [V]\", \"minimum\": 0, \"title\": \"Record Delta Potential\", \"type\": \"number\"}, \"pre_step_current\": {\"default\": 0, \"description\": \"Conditioning current before step 1 [A]\", \"title\": \"Pre Step Current\", \"type\": \"number\"}, \"pre_step_duration\": {\"default\": 0, \"description\": \"Duration of the pre-step; 0 disables it [s]\", \"minimum\": 0, \"title\": \"Pre Step Duration\", \"type\": \"number\"}, \"step1_current\": {\"default\": 0, \"description\": \"Current of step 1 [A]\", \"title\": \"Step1 Current\", \"type\": \"number\"}, \"step1_duration\": {\"default\": 10, \"description\": \"Duration of step 1 [s]\", \"minimum\": 0, \"title\": \"Step1 Duration\", \"type\": \"number\"}, \"step2_current\": {\"default\": 0, \"description\": \"Current of step 2 [A]\", \"title\": \"Step2 Current\", \"type\": \"number\"}, \"step2_duration\": {\"default\": 0, \"description\": \"Duration of step 2; 0 disables it [s]\", \"minimum\": 0, \"title\": \"Step2 Duration\", \"type\": \"number\"}, \"potential_limit_low\": {\"default\": -10, \"description\": \"Stop when the potential falls below this value [V]\", \"title\": \"Potential Limit Low\", \"type\": \"number\"}, \"potential_limit_high\": {\"default\": 10, \"description\": \"Stop when the potential rises above this value [V]\", \"title\": \"Potential Limit High\", \"type\": \"number\"}, \"potential_limit_enable\": {\"default\": false, \"description\": \"Enable the potential limits\", \"title\": \"Potential Limit Enable\", \"type\": \"boolean\"}}, \"title\": \"Chronopotentiometry\", \"type\": \"object\"}, \"CyclicVoltammetry\": {\"additionalProperties\": false, \"description\": \"CV: sweep between the vertex potentials ``cycles`` times, then to ``final_potential``.\\n\\nPositive direction: initial -> upper -> lower -> initial; negative: initial -> lower -> upper -> initial.\", \"properties\": {\"cycles\": {\"default\": 1, \"description\": \"Number of times the sequence is executed\", \"maximum\": 100000, \"minimum\": 1, \"title\": \"Cycles\", \"type\": \"integer\"}, \"potential_reference\": {\"default\": \"reference_electrode\", \"description\": \"Reference for all potential settings and potential limits\", \"enum\": [\"reference_electrode\", \"open_circuit\"], \"title\": \"Potential Reference\", \"type\": \"string\"}, \"current_range\": {\"default\": 1.0, \"description\": \"Largest expected abs(current); the hardware current range is chosen to cover it [A]\", \"minimum\": 0, \"title\": \"Current Range\", \"type\": \"number\"}, \"current_autorange\": {\"default\": true, \"description\": \"Let the hardware switch current ranges automatically; current_range is then the start range\", \"title\": \"Current Autorange\", \"type\": \"boolean\"}, \"initial_potential\": {\"default\": 0, \"description\": \"Start potential of the sweep [V]\", \"title\": \"Initial Potential\", \"type\": \"number\"}, \"final_potential\": {\"default\": 0, \"description\": \"End potential of the sweep [V]\", \"title\": \"Final Potential\", \"type\": \"number\"}, \"scan_rate\": {\"default\": 0.01, \"description\": \"Sweep rate [V/s]\", \"maximum\": 1000.0, \"minimum\": 1e-06, \"title\": \"Scan Rate\", \"type\": \"number\"}, \"step_size\": {\"default\": 0.001, \"description\": \"Potential increment between two data points [V]\", \"maximum\": 1, \"minimum\": 1e-06, \"title\": \"Step Size\", \"type\": \"number\"}, \"upper_vertex_potential\": {\"default\": 0, \"description\": \"Upper (more positive) reversal potential [V]\", \"title\": \"Upper Vertex Potential\", \"type\": \"number\"}, \"lower_vertex_potential\": {\"default\": 0, \"description\": \"Lower (more negative) reversal potential [V]\", \"title\": \"Lower Vertex Potential\", \"type\": \"number\"}, \"initial_scan_direction\": {\"default\": \"positive\", \"description\": \"positive goes to the upper vertex first, negative to the lower vertex first\", \"enum\": [\"positive\", \"negative\"], \"title\": \"Initial Scan Direction\", \"type\": \"string\"}}, \"title\": \"CyclicVoltammetry\", \"type\": \"object\"}, \"EISItem\": {\"additionalProperties\": false, \"properties\": {\"id\": {\"minLength\": 1, \"title\": \"Id\", \"type\": \"string\"}, \"technique\": {\"const\": \"EIS\", \"title\": \"Technique\", \"type\": \"string\"}, \"parameters\": {\"$ref\": \"#/$defs/ImpedanceSpectroscopy\"}}, \"required\": [\"technique\"], \"title\": \"EISItem\", \"type\": \"object\"}, \"ImpedanceSpectroscopy\": {\"additionalProperties\": false, \"description\": \"EIS: impedance at ``dc_potential`` from ``frequency_start`` to ``frequency_end``, log spaced\", \"properties\": {\"potential_reference\": {\"default\": \"reference_electrode\", \"description\": \"Reference for all potential settings and potential limits\", \"enum\": [\"reference_electrode\", \"open_circuit\"], \"title\": \"Potential Reference\", \"type\": \"string\"}, \"current_range\": {\"default\": 1.0, \"description\": \"Largest expected abs(current); the hardware current range is chosen to cover it [A]\", \"minimum\": 0, \"title\": \"Current Range\", \"type\": \"number\"}, \"current_autorange\": {\"default\": true, \"description\": \"Let the hardware switch current ranges automatically; current_range is then the start range\", \"title\": \"Current Autorange\", \"type\": \"boolean\"}, \"sample_period\": {\"default\": 1.0, \"description\": \"Requested time between two samples [s]\", \"maximum\": 3600, \"minimum\": 0.0001, \"title\": \"Sample Period\", \"type\": \"number\"}, \"equilibration_duration\": {\"default\": 1, \"description\": \"Time held at the DC potential before the sweep [s]\", \"minimum\": 0, \"title\": \"Equilibration Duration\", \"type\": \"number\"}, \"frequency_start\": {\"default\": 100000.0, \"description\": \"First excitation frequency [Hz]\", \"maximum\": 10000000.0, \"minimum\": 1e-06, \"title\": \"Frequency Start\", \"type\": \"number\"}, \"frequency_end\": {\"default\": 0.1, \"description\": \"Last excitation frequency [Hz]\", \"maximum\": 10000000.0, \"minimum\": 1e-06, \"title\": \"Frequency End\", \"type\": \"number\"}, \"points_per_decade\": {\"default\": 10, \"description\": \"Number of frequency points per decade\", \"maximum\": 1000, \"minimum\": 1, \"title\": \"Points Per Decade\", \"type\": \"integer\"}, \"ac_amplitude\": {\"default\": 0.01, \"description\": \"RMS amplitude of the AC excitation [V]\", \"minimum\": 0, \"title\": \"Ac Amplitude\", \"type\": \"number\"}, \"dc_potential\": {\"default\": 0, \"description\": \"DC potential during the measurement [V]\", \"title\": \"Dc Potential\", \"type\": \"number\"}}, \"title\": \"ImpedanceSpectroscopy\", \"type\": \"object\"}, \"LSVItem\": {\"additionalProperties\": false, \"properties\": {\"id\": {\"minLength\": 1, \"title\": \"Id\", \"type\": \"string\"}, \"technique\": {\"const\": \"LSV\", \"title\": \"Technique\", \"type\": \"string\"}, \"parameters\": {\"$ref\": \"#/$defs/LinearSweepVoltammetry\"}}, \"required\": [\"technique\"], \"title\": \"LSVItem\", \"type\": \"object\"}, \"LinearSweepVoltammetry\": {\"additionalProperties\": false, \"description\": \"LSV: one linear sweep from initial to final potential\", \"properties\": {\"potential_reference\": {\"default\": \"reference_electrode\", \"description\": \"Reference for all potential settings and potential limits\", \"enum\": [\"reference_electrode\", \"open_circuit\"], \"title\": \"Potential Reference\", \"type\": \"string\"}, \"current_range\": {\"default\": 1.0, \"description\": \"Largest expected abs(current); the hardware current range is chosen to cover it [A]\", \"minimum\": 0, \"title\": \"Current Range\", \"type\": \"number\"}, \"current_autorange\": {\"default\": true, \"description\": \"Let the hardware switch current ranges automatically; current_range is then the start range\", \"title\": \"Current Autorange\", \"type\": \"boolean\"}, \"initial_potential\": {\"default\": 0, \"description\": \"Start potential of the sweep [V]\", \"title\": \"Initial Potential\", \"type\": \"number\"}, \"final_potential\": {\"default\": 0, \"description\": \"End potential of the sweep [V]\", \"title\": \"Final Potential\", \"type\": \"number\"}, \"scan_rate\": {\"default\": 0.01, \"description\": \"Sweep rate [V/s]\", \"maximum\": 1000.0, \"minimum\": 1e-06, \"title\": \"Scan Rate\", \"type\": \"number\"}, \"step_size\": {\"default\": 0.001, \"description\": \"Potential increment between two data points [V]\", \"maximum\": 1, \"minimum\": 1e-06, \"title\": \"Step Size\", \"type\": \"number\"}}, \"title\": \"LinearSweepVoltammetry\", \"type\": \"object\"}, \"OCVItem\": {\"additionalProperties\": false, \"properties\": {\"id\": {\"minLength\": 1, \"title\": \"Id\", \"type\": \"string\"}, \"technique\": {\"const\": \"OCV\", \"title\": \"Technique\", \"type\": \"string\"}, \"parameters\": {\"$ref\": \"#/$defs/OpenCircuitVoltage\"}}, \"required\": [\"technique\"], \"title\": \"OCVItem\", \"type\": \"object\"}, \"OpenCircuitVoltage\": {\"additionalProperties\": false, \"description\": \"OCV: record the resting potential of the cell; no current flows.\\n\\nStops after ``duration`` or, if enabled, once abs(dE/dt) stays below ``stability_threshold``.\", \"properties\": {\"sample_period\": {\"default\": 1.0, \"description\": \"Requested time between two samples [s]\", \"maximum\": 3600, \"minimum\": 0.0001, \"title\": \"Sample Period\", \"type\": \"number\"}, \"record_delta_potential\": {\"default\": 0, \"description\": \"Additionally record a sample whenever the potential changed by this much; 0 disables it. Hardware without this feature ignores it [V]\", \"minimum\": 0, \"title\": \"Record Delta Potential\", \"type\": \"number\"}, \"duration\": {\"default\": 60, \"description\": \"Total measurement time [s]\", \"maximum\": 1000000.0, \"minimum\": 0, \"title\": \"Duration\", \"type\": \"number\"}, \"stability_threshold\": {\"default\": 0, \"description\": \"Stop early once abs(dE/dt) stays below this value [V/s]\", \"minimum\": 0, \"title\": \"Stability Threshold\", \"type\": \"number\"}, \"stability_enable\": {\"default\": false, \"description\": \"Enable the stability stop criterion\", \"title\": \"Stability Enable\", \"type\": \"boolean\"}}, \"title\": \"OpenCircuitVoltage\", \"type\": \"object\"}}, \"discriminator\": {\"mapping\": {\"CA\": \"#/$defs/CAItem\", \"CP\": \"#/$defs/CPItem\", \"CV\": \"#/$defs/CVItem\", \"EIS\": \"#/$defs/EISItem\", \"LSV\": \"#/$defs/LSVItem\", \"OCV\": \"#/$defs/OCVItem\"}, \"propertyName\": \"technique\"}, \"oneOf\": [{\"$ref\": \"#/$defs/OCVItem\"}, {\"$ref\": \"#/$defs/CAItem\"}, {\"$ref\": \"#/$defs/CPItem\"}, {\"$ref\": \"#/$defs/LSVItem\"}, {\"$ref\": \"#/$defs/CVItem\"}, {\"$ref\": \"#/$defs/EISItem\"}]}"
             }
           },
           {
@@ -1287,7 +1298,7 @@
           },
           {
             "_get_schema": {
-              "description": "Return the JSON schema of a queue item",
+              "description": "Deprecated: read the parameter item_schema instead, it holds the same JSON schema",
               "datainfo": {
                 "type": "command",
                 "result": {
@@ -2225,8 +2236,26 @@
                   }
                 }
               },
-              "selectedSessionSpot": "storage:wafer_001_measurement_position_4",
-              "selectedWaferId": "wafer_001"
+              "selectedSessionSpot": "storage:wafer_001_measurement_position_1",
+              "selectedWaferId": "wafer_001",
+              "spotOverrides": {
+                "sim_cell_abstraction_layer_storage:storage:wafer_001_measurement_position_3": {
+                  "gasFlows": {
+                    "flowSource": "spot",
+                    "flowUnit": "ml/min",
+                    "argonFlow": 20,
+                    "nitrogenFlow": 10
+                  }
+                },
+                "sim_cell_abstraction_layer_storage:storage:wafer_001_measurement_position_1": {
+                  "gasFlows": {
+                    "flowSource": "spot",
+                    "flowUnit": "ml/min",
+                    "argonFlow": 20,
+                    "nitrogenFlow": 10
+                  }
+                }
+              }
             }
           }
         ],
@@ -2274,6 +2303,45 @@
             "rotationDegrees": "0"
           }
         ],
+        "plots": [],
+        "connections": []
+      }
+    },
+    {
+      "id": "page-1797506293974-1qcypks09ii",
+      "name": "measurement_live_progress",
+      "layout": {
+        "devices": [],
+        "valveIcons": [],
+        "decorations": [
+          {
+            "id": "deco-1797507808552",
+            "type": "measurement_progress_tab",
+            "left": "58px",
+            "top": "20px",
+            "width": "1268px",
+            "height": "811px",
+            "color": "#cccccc",
+            "text": "",
+            "fontFamily": "",
+            "fontSize": "",
+            "lineColor": "",
+            "lineWidth": "",
+            "lineType": "",
+            "rotationDegrees": "0"
+          }
+        ],
+        "plots": [],
+        "connections": []
+      }
+    },
+    {
+      "id": "page-1797506306755-ae02btknp5",
+      "name": "NOMAD",
+      "layout": {
+        "devices": [],
+        "valveIcons": [],
+        "decorations": [],
         "plots": [],
         "connections": []
       }

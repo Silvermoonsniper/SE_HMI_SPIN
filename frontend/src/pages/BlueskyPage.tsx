@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { blueskyApi, type BlueskyServer, type LiveRun, type PlanItem, type QueueState, type Values } from '../api/bluesky'
 import { Experiments } from '../components/bluesky/Experiments'
+import { startMeasurement } from '../components/bluesky/measurementProgress'
 import { KernelConsole } from '../components/bluesky/KernelConsole'
 import { LiveTable, type LiveState } from '../components/bluesky/LiveTable'
 import { PlanEditor, pretty } from '../components/bluesky/PlanEditor'
@@ -170,7 +171,8 @@ function ServerWorkspace({ server, active }: { server: BlueskyServer; active: bo
     setBusy(true)
     setActionError('')
     try {
-      await blueskyApi.command(server.id, action, data)
+      const result = await blueskyApi.command(server.id, action, data)
+      if (action === 'start' && result?.success !== false) startMeasurement(server, snapshot)
       return true
     } catch (reason) {
       setActionError((reason as Error).message)

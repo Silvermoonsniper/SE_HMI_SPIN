@@ -46,8 +46,6 @@ interface EditorState {
 
   setDeviceGeometry: (id: string, geo: { left: number; top: number; width?: number; height?: number }) => void
   setPlotGeometry: (id: string, geo: Partial<LayoutPlotEntry>) => void
-
-  clearAll: () => void
 }
 
 export const MIN_ZOOM = 0.3
@@ -85,15 +83,4 @@ export const useEditorStore = create<EditorState>((set) => ({
 
   setDeviceGeometry: (id, geo) => set((s) => ({ deviceGeometry: { ...s.deviceGeometry, [id]: geo } })),
   setPlotGeometry: (id, geo) => set((s) => ({ plotGeometry: { ...s.plotGeometry, [id]: geo } })),
-
-  clearAll: () =>
-    set({
-      decorations: [],
-      connections: [],
-      valveIcons: [],
-      deviceGeometry: {},
-      plotGeometry: {},
-      selectedId: null,
-      zoom: 1,
-    }),
 }))

@@ -30,6 +30,10 @@ interface Props {
 }
 
 const EMPTY_DEVICES: DeviceParamsMap = {}
+function spotGasFlows({ flowSource, flowUnit, argonFlow, nitrogenFlow }: WaferMeasurementSession) {
+  return flowSource === 'spot' ? { flowSource, flowUnit, argonFlow, nitrogenFlow } : undefined
+}
+
 const WAFER_MODES = [
   { id: 'materials-library', label: 'Mode 1: Materials Library' },
   { id: 'uniform-deposition', label: 'Mode 2: Uniform Deposition' },
@@ -115,7 +119,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
   const configuration = useMemo(() => configuredWaferSpots(readings.waferConfiguration?.value), [readings.waferConfiguration?.value])
   const configuredSpots = (configuration ?? []).map(([id, spot]) => {
     const overrideKey = `${storageDevice}:${id}`
-    return [id, { ...spot, overrideKey }] as const
+    return [id, { ...spot, overrideKey, gasFlows: spotOverrides[overrideKey]?.gasFlows }] as const
   })
   const layoutSpots = Object.entries(settings.sessions ?? {})
   const savedSpots = waferConfigurationKey ? [] : layoutSpots
@@ -231,7 +235,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
     setSpotEditor({ preview, existingKey: id, storage: waferConfigurationKey ? { device: storageDevice } : undefined })
   }
   const captureSpot = (position: Pick<WaferMeasurementSession, 'spotLabel' | 'waferId' | 'coordinatesMm' | 'positionSource'>,
-    techniqueConfig?: unknown): WaferMeasurementSession => {
+    techniqueConfig?: unknown, overrideKey?: string): WaferMeasurementSession => {
     const latest = useAppStore.getState().latestValues
     const targets = gasFlowReadings(devices, latest, gasDevice, 'target')
     const targetAvailable = targets.argon !== null && targets.nitrogen !== null
@@ -239,6 +243,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
     return {
       ...position, capturedAt: new Date().toISOString(), flowSource: targetAvailable ? 'target' : 'measured',
       argonFlow: flows.argon, nitrogenFlow: flows.nitrogen, flowUnit: flows.unit,
+      ...(overrideKey && spotOverrides[overrideKey]?.gasFlows),
       techniqueConfig: structuredClone(techniqueConfig === undefined ? parseValue(latest[queueKey]?.value) ?? null : techniqueConfig),
       activeTechnique: String(latest[activeTechniqueKey]?.value ?? ''),
       sources: { spotDevice, gasDevice, potentiostatDevice },
@@ -250,7 +255,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
       const { spotLabel, waferId, coordinatesMm, techniqueConfig, deviceLabel, position } = spot
       return {
         id,
-        session: captureSpot({ spotLabel, waferId, coordinatesMm, positionSource: 'storage' }, techniqueConfig),
+        session: captureSpot({ spotLabel, waferId, coordinatesMm, positionSource: 'storage' }, techniqueConfig, spot.overrideKey),
         storage: { deviceLabel, position },
       }
     })
@@ -261,7 +266,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
     setSessionMessage('')
     patchSettings({ selectedSessionSpot: id, selectedWaferId: spot.waferId })
     const { spotLabel, waferId, coordinatesMm, techniqueConfig, overrideKey } = spot
-    setSpotEditor({ preview: captureSpot({ spotLabel, waferId, coordinatesMm, positionSource: 'storage' }, techniqueConfig),
+    setSpotEditor({ preview: captureSpot({ spotLabel, waferId, coordinatesMm, positionSource: 'storage' }, techniqueConfig, overrideKey),
       existingKey: id, overrideKey, storage: { device: storageDevice, spot } })
   }
   const schematicCoordinates = (x: number, y: number) => ({
@@ -281,7 +286,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
     setSessionMessage('')
     patchSettings({ selectedSpot: spot.value, selectedSessionSpot: undefined })
     const preview = captureSpot({ spotLabel: spot.spotLabel, waferId: spot.wafer ?? undefined,
-      coordinatesMm: schematicCoordinates((x - 160) / 142, 0), positionSource: 'schematic' }, spot.techniqueConfig)
+      coordinatesMm: schematicCoordinates((x - 160) / 142, 0), positionSource: 'schematic' }, spot.techniqueConfig, spot.overrideKey)
     setSpotEditor({ preview, existingKey: spot.id, overrideKey: spot.overrideKey })
   }
   const openSpotWindow = (x: number, y: number) => {
@@ -323,38 +328,52 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
     const label = !source || session.spotLabel !== source.spotLabel ? session.spotLabel : undefined
     const protocol = waferSpotProtocol(session.techniqueConfig)
     const changedProtocol = !source || JSON.stringify(protocol) !== JSON.stringify(waferSpotProtocol(source.techniqueConfig))
-    const before = useAppStore.getState().latestValues
-    const saved = await api.writeWaferSpot({
-      device: target.device, wafer_id: waferId, position: source?.position, label,
-      measurement_protocol: changedProtocol ? protocol : undefined,
-      coordinates: !source && coordinates?.z !== undefined ? { ...coordinates, z: coordinates.z } : undefined,
-      expected: source ? {
-        label: label === undefined ? undefined : source.spotLabel,
-        measurement_protocol: changedProtocol ? source.techniqueConfig : undefined,
-      } : undefined,
-    })
-    const previousReading = before[waferConfigurationKey]
-    useAppStore.getState().mergeLatestValues({ [waferConfigurationKey]: {
-      ...(previousReading ?? { unit: '', state: 'State.OK', state_str: '' }), value: saved.configuration,
-    } }, before)
+    let position: string
+    if (!source || label !== undefined || changedProtocol) {
+      const before = useAppStore.getState().latestValues
+      const saved = await api.writeWaferSpot({
+        device: target.device, wafer_id: waferId, position: source?.position, label,
+        measurement_protocol: changedProtocol ? protocol : undefined,
+        coordinates: !source && coordinates?.z !== undefined ? { ...coordinates, z: coordinates.z } : undefined,
+        expected: source ? {
+          label: label === undefined ? undefined : source.spotLabel,
+          measurement_protocol: changedProtocol ? source.techniqueConfig : undefined,
+        } : undefined,
+      })
+      const previousReading = before[waferConfigurationKey]
+      useAppStore.getState().mergeLatestValues({ [waferConfigurationKey]: {
+        ...(previousReading ?? { unit: '', state: 'State.OK', state_str: '' }), value: saved.configuration,
+      } }, before)
+      position = saved.position
+    } else {
+      if (!configuration?.some(([, spot]) => spot.deviceLabel === source.deviceLabel)) {
+        throw new Error('This measurement spot is no longer available. Reopen the wafer to retry.')
+      }
+      position = source.position
+    }
 
     const editor = useEditorStore.getState()
     const currentSettings = editor.decorations.find((entry) => entry.id === decoration.id)?.waferMeasurement ?? {}
     const sessions = { ...currentSettings.sessions }
     const overrides = { ...currentSettings.spotOverrides }
     const legacy = draft.existingKey ? sessions[draft.existingKey] : undefined
-    const hadOverride = draft.overrideKey ? !!overrides[draft.overrideKey] : false
+    const sessionId = `storage:${waferId}_${position}`
+    const overrideKey = `${target.device}:${sessionId}`
+    const gasFlows = spotGasFlows(session)
+    const updateOverrides = !!gasFlows || !!overrides[overrideKey]
     if (legacy && draft.existingKey) {
-      sessions[draft.existingKey] = { ...legacy, storageLink: { device: target.device, position: saved.position } }
+      sessions[draft.existingKey] = { ...legacy, storageLink: { device: target.device, position } }
     }
-    if (draft.overrideKey) delete overrides[draft.overrideKey]
+    if (gasFlows) overrides[overrideKey] = { gasFlows }
+    else delete overrides[overrideKey]
     editor.updateDecoration(decoration.id, { waferMeasurement: {
-      ...currentSettings, selectedWaferId: waferId, selectedSessionSpot: `storage:${waferId}_${saved.position}`,
-      ...(legacy && { sessions }), ...(hadOverride && { spotOverrides: overrides }),
+      ...currentSettings, selectedWaferId: waferId, selectedSessionSpot: sessionId,
+      ...(legacy && { sessions }), ...(updateOverrides && { spotOverrides: overrides }),
     } })
-    if (legacy || hadOverride) await onSaveSession(!!draft.existingKey)
+    const message = legacy || updateOverrides ? await onSaveSession(!!draft.existingKey)
+      : 'Spot saved to the sample changer wafer configuration.'
     setSpotEditor(null)
-    setSessionMessage('Spot saved to the sample changer wafer configuration.')
+    setSessionMessage(message)
   }
   const saveSessionSpot = async (session: WaferMeasurementSession) => {
     if (spotEditor?.storage) {
@@ -369,6 +388,8 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
       const { preview, overrideKey } = spotEditor
       const overrides = currentSettings.spotOverrides ?? {}
       const entry = { ...overrides[overrideKey] }
+      const gasFlows = spotGasFlows(session)
+      if (gasFlows) entry.gasFlows = gasFlows
       if (session.spotLabel !== preview.spotLabel) entry.spotLabel = session.spotLabel
       if (session.techniqueConfig !== preview.techniqueConfig) entry.techniqueConfig = session.techniqueConfig
       editor.updateDecoration(decoration.id, { waferMeasurement: { ...currentSettings, spotOverrides: { ...overrides, [overrideKey]: entry } } })
@@ -419,7 +440,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
       style={{ position: 'absolute', ...geometry }}
       onMouseDown={() => { if (isConfigure) setSelected(decoration.id) }}>
       <header className="wafer-header">
-        <div><span className="wafer-eyebrow">MEASUREMENT</span><h3>Wafer measurement</h3></div>
+        <h3>Wafer measurement</h3>
         <WaferIdSelect wafers={waferIds} value={wafer} onChange={selectWafer} />
         <button type="button" className="wafer-scan-button" disabled={!scanCommand || scanning}
           title={scanCommand ? undefined : 'No storage module with a scan command is available'}
@@ -437,7 +458,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
             aria-pressed={wafer === id} onClick={() => selectWafer(id)}>{id}</button></li>)}
         </ul> : !scanning && <p>{Array.isArray(readings.storageValue) ? 'No scanned wafers.' : 'Waiting for storage readings…'}</p>}
       </section>}
-      <div ref={modeTabsRef} className="wafer-mode-tabs layout-page-tabs control-section" role="tablist" aria-label="Wafer measurement mode">
+      <div ref={modeTabsRef} className="wafer-mode-tabs control-section" role="tablist" aria-label="Wafer measurement mode">
         {WAFER_MODES.map(({ id, label }, index) => (
           <button key={id} id={`${graphicId}-${id}`} type="button" role="tab"
             aria-controls={`${graphicId}-mode-panel`} aria-selected={mode === id} tabIndex={mode === id ? 0 : -1}
@@ -497,6 +518,7 @@ export function WaferMeasurementTab({ decoration, isConfigure, onGeometryChange,
               <span>{session.waferId ?? session.spotLabel.match(/^(.*?)_measurement_/)?.[1] ?? 'Wafer'}</span>
               {session.coordinatesMm && <small>X: {number.format(session.coordinatesMm.x)} mm · Y: {number.format(session.coordinatesMm.y)} mm
                 {session.coordinatesMm.z !== undefined && ` · Z: ${number.format(session.coordinatesMm.z)} mm`}</small>}
+              {'overrideKey' in session && session.gasFlows && <small>Ar: {session.gasFlows.argonFlow} · N₂: {session.gasFlows.nitrogenFlow} {session.gasFlows.flowUnit}</small>}
               {'argonFlow' in session && <small>Ar: {session.argonFlow === null ? 'Unavailable' : number.format(session.argonFlow)} · N₂: {session.nitrogenFlow === null ? 'Unavailable' : number.format(session.nitrogenFlow)} {session.flowUnit}</small>}
               {session.techniqueConfig != null && <details><summary>{'overrideKey' in session ? 'Measurement protocol' : 'Saved technique settings'}</summary>
                 <pre>{JSON.stringify(session.techniqueConfig, null, 2)}</pre></details>}
