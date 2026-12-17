@@ -4,15 +4,13 @@
  *
  * Shows a table (IP address, name, type, status badge), a filter dropdown,
  * and a full metadata view for the selected device. Node addresses are
- * resolved asynchronously through /api/node_for_device and cached in
- * localStorage "runtime_node_addrs".
+ * resolved asynchronously through /api/node_for_device.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../api/client'
 import type { DeviceInfo, DeviceParamsMap, LatestValues } from '../../api/types'
 import { useAppStore } from '../../store/appStore'
-import { getRuntimeNodeAddrs, setRuntimeNodeAddr } from '../../utils/storage'
 
 interface DeviceRow {
   key: string
@@ -22,6 +20,8 @@ interface DeviceRow {
   statusLabel: string
   statusClassName: string
 }
+
+type NodeAddresses = Partial<Record<string, string | null>>
 
 function getStartPageDeviceType(deviceInfo: DeviceInfo): string {
   const typeHints = [
@@ -82,18 +82,17 @@ function getStartPageStatusInfo(statusEntry: unknown): { label: string; classNam
   return fallback
 }
 
-function buildRows(deviceParams: DeviceParamsMap, latestValues: LatestValues): DeviceRow[] {
-  const addrs = getRuntimeNodeAddrs()
+function buildRows(deviceParams: DeviceParamsMap, latestValues: LatestValues, addresses: NodeAddresses): DeviceRow[] {
   return Object.keys(deviceParams)
     .sort((left, right) => left.localeCompare(right))
     .map((deviceKey) => {
       const info = deviceParams[deviceKey] || {}
       const displayName = info.original_name || info.module_name || deviceKey
-      const addr = addrs[deviceKey] || 'Resolving...'
-      const status = getStartPageStatusInfo(latestValues[`${deviceKey}.status`])
+      const address = addresses[deviceKey]
+      const status = getStartPageStatusInfo(address ? latestValues[`${deviceKey}.status`] : undefined)
       return {
         key: deviceKey,
-        address: addr,
+        address: address === null ? 'Unavailable' : address ?? 'Resolving...',
         name: displayName,
         type: getStartPageDeviceType(info),
         statusLabel: status.label,
@@ -105,34 +104,27 @@ function buildRows(deviceParams: DeviceParamsMap, latestValues: LatestValues): D
 export function AvailableDevices() {
   const deviceParams = useAppStore((s) => s.deviceParams)
   const latestValues = useAppStore((s) => s.latestValues)
+  const nodes = useAppStore((s) => s.nodes)
+  const wsConnected = useAppStore((s) => s.wsConnected)
   const [selected, setSelected] = useState('__all__')
-  const [addrVersion, setAddrVersion] = useState(0)
-  const pendingLookups = useRef(new Set<string>())
+  const [addresses, setAddresses] = useState<NodeAddresses>({})
 
   const rows = useMemo(
-    () => buildRows(deviceParams ?? {}, latestValues),
-    // addrVersion re-renders once async address lookups land in localStorage.
-    [deviceParams, latestValues, addrVersion],
+    () => buildRows(deviceParams ?? {}, latestValues, addresses),
+    [deviceParams, latestValues, addresses],
   )
 
-  // Resolve unknown addresses asynchronously (legacy resolveAvailableDeviceAddresses).
   useEffect(() => {
-    const addrs = getRuntimeNodeAddrs()
-    rows.forEach((row) => {
-      if (addrs[row.key] || pendingLookups.current.has(row.key)) return
-      pendingLookups.current.add(row.key)
-      api
-        .nodeForDevice(row.key)
-        .then((payload) => {
-          if (payload?.addr) {
-            setRuntimeNodeAddr(row.key, payload.addr)
-            setAddrVersion((v) => v + 1)
-          }
-        })
-        .catch(() => undefined)
-        .finally(() => pendingLookups.current.delete(row.key))
+    let active = true
+    setAddresses({})
+    Object.keys(deviceParams ?? {}).forEach(async (deviceKey) => {
+      const payload = await api.nodeForDevice(deviceKey).catch(() => null)
+      if (active) {
+        setAddresses((current) => ({ ...current, [deviceKey]: payload?.addr || null }))
+      }
     })
-  }, [rows])
+    return () => { active = false }
+  }, [deviceParams, nodes, wsConnected])
 
   const deviceParamsLoaded = deviceParams !== null
 
