@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { PlanItem, QueueState } from '../src/api/bluesky'
+import type { LiveRun, PlanItem, QueueState } from '../src/api/bluesky'
 
 test('Bluesky is built into a legacy layout and controls the selected QueueServer', async ({ page }) => {
   const calls: string[] = []
@@ -80,7 +80,7 @@ test('Bluesky is built into a legacy layout and controls the selected QueueServe
   expect(saved['Legacy Layout']).not.toHaveProperty('pages')
 })
 
-test('connected layouts show only the selected page when switching to Bluesky', async ({ page }) => {
+test('connected layouts show canvas zoom controls on layout pages only', async ({ page }) => {
   await page.addInitScript(() => {
     const canvas = { devices: [], valveIcons: [], plots: [], connections: [] }
     const label = (text: string) => ({ id: 'caption', type: 'label', text, left: '20px', top: '20px', width: '240px' })
@@ -104,13 +104,24 @@ test('connected layouts show only the selected page when switching to Bluesky', 
   const measurement = page.getByRole('tab', { name: 'Measurement', exact: true })
   const bluesky = page.getByRole('tab', { name: 'Bluesky', exact: true })
   const blueskyPanel = page.locator('#layout-page-bluesky')
+  const zoom = page.getByRole('group', { name: 'Canvas zoom' })
+  const grid = canvas.locator('#device-grid')
 
   await expect(canvas.getByText('Main canvas')).toBeVisible()
+  await zoom.getByRole('button', { name: 'Zoom in' }).click()
+  await expect(grid).toHaveCSS('transform', 'matrix(1.1, 0, 0, 1.1, 0, 0)')
+  await zoom.getByRole('button', { name: 'Zoom out' }).click()
+  await zoom.getByRole('button', { name: 'Zoom out' }).click()
+  await expect(grid).toHaveCSS('transform', 'matrix(0.9, 0, 0, 0.9, 0, 0)')
+  await zoom.getByRole('button', { name: 'Reset view (90%)', exact: true }).click()
+  await expect(grid).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)')
   await measurement.click()
   await expect(canvas.getByText('Measurement canvas')).toBeVisible()
+  await expect(zoom).toBeVisible()
   await bluesky.click()
   await expect(blueskyPanel.getByRole('heading', { name: 'Bluesky' })).toBeVisible()
   await expect(canvas).toHaveCSS('display', 'none')
+  await expect(zoom).toBeHidden()
   await measurement.click()
   await expect(blueskyPanel).toBeHidden()
   await expect(canvas.getByText('Measurement canvas')).toBeVisible()
@@ -144,4 +155,51 @@ test('stored plans with empty argument mappings render and can be copied', async
   const copied = page.waitForRequest('**/api/bluesky/sample/command/add_batch')
   await history.getByRole('button', { name: 'Copy to queue' }).click()
   expect((await copied).postDataJSON()).toEqual({ items: [{ ...stored, args: [] }] })
+})
+
+test('plan progress follows the current run and stays indeterminate without a point total', async ({ page }) => {
+  const state: QueueState = { status: { manager_state: 'idle' }, plans: {}, devices: {}, queue: [], history: [], running: null }
+  const runs: LiveRun[] = []
+  let version = 0
+  await page.route('**/api/bluesky/servers', (route) => route.fulfill({ json: { servers: [
+    { id: 'sample', label: 'Sample Environment', user_group: 'primary', documents: true, notepad: false },
+  ] } }))
+  await page.route('**/api/bluesky/sample/state', (route) => route.fulfill({ json: state }))
+  await page.route('**/api/bluesky/sample/live?*', (route) => route.fulfill({ json: {
+    version: ++version, received: Date.now() / 1000, error: null, output: '', runs,
+    rows: [{ run: 'current-run', stream: 'baseline', seq: 10, time: 1, data: {} }],
+  } }))
+
+  await page.goto('/bluesky')
+  await expect(page.getByText('ZMQ online')).toBeVisible()
+  const progress = page.getByRole('progressbar', { name: 'Plan progress' })
+  await expect(progress).toHaveCount(0)
+  state.running = { name: 'scan', item_uid: 'plan' }
+  state.status.manager_state = 'executing_queue'
+  state.open_run_uids = []
+  await expect(progress).toBeVisible()
+  await expect(progress).not.toHaveAttribute('value')
+
+  const run: LiveRun = { start: { uid: 'current-run', scan_id: 24, num_points: 10 }, stop: null, primary_events: 0 }
+  runs.push(run, { start: { uid: 'other-run', num_points: 30 }, stop: null, primary_events: 27 })
+  state.open_run_uids = ['current-run']
+  await expect(progress).toHaveAttribute('max', '10')
+  await expect(progress).toHaveAttribute('value', '0')
+  run.primary_events = 4
+  await expect(progress).toHaveAttribute('value', '4')
+  await expect(page.getByText('4 / 10 points · 40%', { exact: true })).toBeVisible()
+  state.status.manager_state = 'paused'
+  await expect(page.getByText('Paused · 4 / 10 points · 40%', { exact: true })).toBeVisible()
+
+  state.status.manager_state = 'executing_queue'
+  state.running = { name: 'custom_plan', item_uid: 'new-plan' }
+  state.open_run_uids = ['new-run']
+  run.stop = { exit_status: 'success' }
+  runs.push({ start: { uid: 'new-run' }, stop: null, primary_events: 3 })
+  await expect(page.getByText('3 points recorded', { exact: true })).toBeVisible()
+  await expect(progress).not.toHaveAttribute('value')
+  state.status.manager_state = 'idle'
+  state.running = null
+  state.open_run_uids = null
+  await expect(progress).toHaveCount(0)
 })

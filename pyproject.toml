@@ -14,7 +14,8 @@ requires-python = ">=3.11"
 
 dependencies = [
   "spin-hmi==1.0.1",
-  "frappy-core==0.20.4",
+  "frappy-core==0.20.8",
+  "secop-ophyd==0.21.5",
   "ipykernel",
   "flask",
   "flask_cors",

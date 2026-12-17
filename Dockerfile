@@ -25,7 +25,7 @@ WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
-RUN npm run build
+RUN NODE_OPTIONS=--max-old-space-size=2048 npm run build -- --sourcemap false
 
 FROM deps AS all_deps
 # Copy application files

@@ -5,9 +5,13 @@ import json
 import os
 import asyncio
 from frappy.client import SecopClient
+from secop_ophyd.datatypes.matrix import register_matrix_type
 from configuration.extended_backend import ExtendedBackend
 import mlzlog,time
 import socket
+
+register_matrix_type()
+
 # Increase asyncio stream reader limit to handle large plotly parameters
 # Default is 64KB, we increase to 10MB
 asyncio.streams._DEFAULT_LIMIT = 10 * 1024 * 1024

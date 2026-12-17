@@ -98,6 +98,11 @@
 .bs-status-dot.online { background: #23794c; }
 .bs-running { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .bs-running code { overflow-wrap: anywhere; }
+.bs-plan-progress { display: grid; gap: 6px; }
+.bs-plan-progress-label { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
+.bs-plan-progress-label span { color: var(--bs-subtle); font-variant-numeric: tabular-nums; }
+.bs-plan-progress progress { display: block; width: 100%; height: 12px; accent-color: var(--bs-accent); }
+.bs-plan-progress[data-paused="true"] progress { accent-color: #936213; }
 .bs-control-menu summary { padding: 5px; color: var(--bs-accent); cursor: pointer; }
 .bs-control-menu .bs-actions { padding: 5px 0; }
 .bs-field { display: grid; gap: 4px; min-width: 0; }

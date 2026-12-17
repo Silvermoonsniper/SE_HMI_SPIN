@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import type { PlanItem } from '../src/api/bluesky'
 
 for (const mode of ['configure', 'connect']) {
   for (const livePosition of [true, false]) {
@@ -87,6 +88,178 @@ for (const mode of ['configure', 'connect']) {
   }
 }
 
+test('the wafer tab scans storage and lets the operator select a scanned wafer', async ({ page }) => {
+  const storage = 'sample_changer_storage'
+  const devices = { [storage]: {
+    module_name: 'storage', params: [], all_params: ['value', 'status', '_scan'], commands: ['_scan'],
+  } }
+  const reading = (value: unknown, state = 'State.OK') => ({ value, unit: '', state, state_str: '' })
+  const values = {
+    [`${storage}.value`]: reading([]),
+    [`${storage}.status`]: reading([100, 'Idle']),
+  }
+  const commands: string[] = []
+  let sendUpdate: (key: string, value: unknown, state?: string) => void = () => {
+    throw new Error('WebSocket has not connected')
+  }
+  await page.routeWebSocket('**/ws', (socket) => {
+    socket.send(JSON.stringify({ type: 'snapshot', values }))
+    sendUpdate = (key, value, state) => {
+      values[key] = reading(value, state)
+      socket.send(JSON.stringify({ type: 'update', data: { key, ...values[key] } }))
+    }
+  })
+  await page.route('**/c/device_params.json', (route) => route.fulfill({ json: devices }))
+  await page.route('http://127.0.0.1:5174/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/send_request') {
+      commands.push(route.request().postDataJSON().command)
+      if (commands.length === 1) sendUpdate(`${storage}.status`, [300, 'Scanning'], 'State.BUSY')
+      await route.fulfill({ json: { status: 'sent', response: commands.length === 1
+        ? 'done storage:_scan [null,{}]'
+        : 'error_do storage:_scan ["ImpossibleError","Storage scan unavailable",{}]' } })
+      return
+    }
+    await route.fulfill({ json: path === '/api/latest_values' ? values
+      : path === '/api/node_for_device' ? { status: 'ok', addr: 'sim:10767' }
+      : { status: 'ok', names: [], files: [], data: null } })
+  })
+  const layout = { devices: [], valveIcons: [], plots: [], connections: [], decorations: [{
+    id: 'wafer', type: 'wafer_measurement_tab', left: '20px', top: '20px', width: '800px', height: '650px',
+  }] }
+  await page.addInitScript((layout) => {
+    sessionStorage.setItem('selectedLayout', 'Wafer demo')
+    sessionStorage.setItem('pendingLayoutRenderMode', 'connect')
+    localStorage.setItem('gas_system_layouts', JSON.stringify({ 'Wafer demo': layout }))
+  }, layout)
+  await page.goto('/system')
+
+  const scan = page.getByRole('button', { name: 'Scan wafer sample' })
+  const scanned = page.getByRole('region', { name: 'Scanned wafers' })
+  await expect(scanned.getByText('No scanned wafers.')).toBeVisible()
+  await expect(scan).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(scan).toHaveCSS('background-color', 'rgb(37, 94, 185)')
+  await scan.click()
+  await expect(scanned.getByRole('status')).toHaveText('Scanning storage…')
+  await expect(scan).toBeDisabled()
+  await expect.poll(() => commands).toEqual(['do storage:_scan'])
+  sendUpdate(`${storage}.value`, ['wafer_001', '', 'wafer_002', 'wafer_001'])
+  sendUpdate(`${storage}.status`, [100, 'Idle'])
+  await expect(scanned.getByRole('listitem')).toHaveCount(2)
+  const wafer = scanned.getByRole('button', { name: 'wafer_002' })
+  await wafer.click()
+  await expect(wafer).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('combobox', { name: 'Wafer ID' })).toHaveText('wafer_002')
+
+  await scan.click()
+  await expect(scanned.getByRole('alert')).toContainText('Storage scan unavailable')
+  await expect(scan).toBeEnabled()
+})
+
+test('a movable session preview reconfirms the complete Bluesky batch before upload', async ({ page }) => {
+  const storage = 'ascend_storage'
+  const gas = 'ascend_mfc_group'
+  const configuration = {
+    wafer_001: { measurement_positions: {
+      measurement_position_1: { label: 'Centre', coordinates: { x: 20, y: 10, z: 2 },
+        measurement_protocol: { techniques: [{ name: 'CV', parameters: { cycles: 3 } }, { name: 'OCV', parameters: { duration: 30 } }] } },
+    } },
+    wafer_002: { measurement_positions: {
+      measurement_position_2: { label: 'Edge', coordinates: { x: 40, y: 12, z: 2 },
+        measurement_protocol: { techniques: [{ name: 'CA', parameters: { cycles: 1 } }] } },
+    } },
+  }
+  const reading = (value: unknown) => ({ value, unit: '', state: 'State.OK', state_str: '' })
+  const values = {
+    [`${storage}._wafer_configuration`]: reading(JSON.stringify(configuration)),
+    [`${gas}.target`]: reading({ gas_list: ['Ar', 'N2'], composition: [75, 25], total_flow: 20 }),
+  }
+  const flow = { datainfo: { type: 'struct', members: { gas_list: {}, composition: {}, total_flow: { unit: 'ml/min' } } } }
+  const devices = {
+    [storage]: { module_name: 'storage', params: ['_wafer_configuration'], all_params: ['_wafer_configuration'], commands: [] },
+    [gas]: { module_name: 'MFC_group_1', params: ['target'], all_params: ['target', 'value'], commands: [],
+      param_info: [{ value: flow, target: flow }] },
+  }
+  const batches: PlanItem[][] = []
+  await page.routeWebSocket('**/ws', (socket) => socket.send(JSON.stringify({ type: 'snapshot', values })))
+  await page.route('**/c/device_params.json', (route) => route.fulfill({ json: devices }))
+  await page.route('http://127.0.0.1:5174/api/**', (route) => route.fulfill({
+    json: route.request().url().endsWith('/latest_values') ? values : { status: 'ok', names: [], files: [], data: null },
+  }))
+  await page.route('**/api/bluesky/servers', (route) => route.fulfill({ json: { servers: [
+    { id: 'beamline', label: 'Beamline' }, { id: 'ascend', label: 'ASCEND' },
+  ] } }))
+  await page.route('**/api/bluesky/*/state', (route) => route.fulfill({ json: {
+    status: { manager_state: 'idle' }, plans: route.request().url().endsWith('/ascend/state')
+      ? { ascend_sample_change: {}, ascend_run_potentiostat: {} } : {},
+    queue: [], running: null, history: [], devices: {},
+  } }))
+  await page.route('**/api/bluesky/*/command/*', async (route) => {
+    expect(new URL(route.request().url()).pathname).toBe('/api/bluesky/ascend/command/add_batch')
+    batches.push(route.request().postDataJSON().items)
+    if (batches.length === 1) {
+      await route.fulfill({ status: 409, json: { detail: 'QueueServer rejected this batch.' } })
+    } else await route.fulfill({ json: { success: true } })
+  })
+  const layout = { devices: [], valveIcons: [], plots: [], connections: [], decorations: [{
+    id: 'wafer', type: 'wafer_measurement_tab', left: '20px', top: '20px', width: '800px', height: '650px',
+  }] }
+  await page.addInitScript((layout) => {
+    sessionStorage.setItem('selectedLayout', 'Wafer demo')
+    sessionStorage.setItem('pendingLayoutRenderMode', 'connect')
+    localStorage.setItem('gas_system_layouts', JSON.stringify({ 'Wafer demo': layout }))
+  }, layout)
+  await page.goto('/system')
+
+  const open = page.getByRole('button', { name: 'Confirm and upload measurement session to Bluesky' })
+  const dialog = page.getByRole('dialog', { name: 'Measurement session preview' })
+  await open.click()
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  expect(batches).toHaveLength(0)
+  await expect(open).toBeFocused()
+
+  await open.click()
+  const rows = dialog.getByRole('list', { name: 'Measurement session preview spots' }).locator(':scope > li')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(0)).toContainText('Centre')
+  await expect(rows.nth(0)).toContainText('Ar 15 ml/min · N₂ 5 ml/min')
+  await expect(rows.nth(1)).toContainText('wafer_002')
+  await rows.nth(0).getByText('CV → OCV').click()
+  await expect(rows.nth(0).locator('pre').first()).toContainText('"cycles": 3')
+  await expect(dialog.getByRole('alert')).toContainText('Required plans are unavailable')
+  const confirm = dialog.getByRole('button', { name: 'Reconfirm and upload' })
+  await expect(confirm).toBeDisabled()
+
+  const handle = dialog.getByRole('heading', { name: 'Measurement session preview' })
+  const from = await handle.boundingBox()
+  if (!from) throw new Error('Preview title is missing')
+  await page.mouse.move(from.x + 5, from.y + 5)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 85, from.y + 35, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(async () => (await handle.boundingBox())?.x).toBeGreaterThan(from.x + 60)
+  expect(batches).toHaveLength(0)
+
+  await dialog.getByLabel('Bluesky QueueServer').selectOption('ascend')
+  await confirm.click()
+  await expect(dialog.getByRole('alert')).toHaveText('QueueServer rejected this batch.')
+  await expect(dialog).toBeVisible()
+  await confirm.click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('Uploaded 4 plans for 2 measurement spots to ASCEND.')).toBeVisible()
+  expect(batches).toHaveLength(2)
+  expect(batches[1].map(({ name, kwargs }) => [name, kwargs?.measurement_id])).toEqual([
+    ['ascend_sample_change', 'wafer_001_measurement_position_1'],
+    ['ascend_run_potentiostat', 'wafer_001_measurement_position_1'],
+    ['ascend_sample_change', 'wafer_002_measurement_position_2'],
+    ['ascend_run_potentiostat', 'wafer_002_measurement_position_2'],
+  ])
+  expect(batches[1][0].kwargs).toMatchObject({ argon_flow: 15, n2_flow: 5 })
+  expect(JSON.parse(batches[1][3].kwargs?.wafer_configuration as string)).toEqual(configuration)
+})
+
 test('session spots follow sample changer updates and potentiostat commands use queue item IDs', async ({ page }) => {
   const storage = 'sample_changer_storage'
   const queue = 'sim_potentiostat_queue'
@@ -98,6 +271,7 @@ test('session spots follow sample changer updates and potentiostat commands use 
     [queue]: device('queue', ['_queue', '_current_technique', '_edit', '_remove', '_get_schema'], ['_edit', '_remove', '_get_schema']),
   }
   const protocol = { techniques: [{ name: 'CV', parameters: { cycles: 3 } }] }
+  const waferConfigurationKey = `${storage}.wafer_configuration`
   const waferConfig = (wafer: string, x: number) => JSON.stringify({
     [wafer]: { measurement_positions: {
       measurement_position_1: { coordinates: { x, y: 10, z: 2 }, measurement_protocol: protocol },
@@ -107,7 +281,7 @@ test('session spots follow sample changer updates and potentiostat commands use 
   const running = { id: 'item-running', technique: 'CA', parameters: { cycles: 1 }, state: 'running' }
   const queued = { id: 'item-pending', technique: 'CV', parameters: { cycles: 3 }, state: 'queued' }
   const values: Record<string, ReturnType<typeof reading>> = {
-    [`${storage}._wafer_configuration`]: reading(waferConfig('wafer_001', 20)),
+    [waferConfigurationKey]: reading(waferConfig('wafer_001', 20)),
     [`${queue}._queue`]: reading(JSON.stringify([running, queued])),
     [`${queue}._current_technique`]: reading('CA'),
   }
@@ -127,7 +301,7 @@ test('session spots follow sample changer updates and potentiostat commands use 
       socket.send(JSON.stringify({ type: 'update', data: { key, ...values[key] } }))
     }
   })
-  await page.route('**/c/device_params.json', (route) => route.fulfill({ json: { [storage]: devices[storage] } }))
+  await page.route('**/c/device_params.json', (route) => route.fulfill({ json: {} }))
   await page.route('http://127.0.0.1:5174/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname
     if (path === '/api/send_request') {
@@ -151,7 +325,7 @@ test('session spots follow sample changer updates and potentiostat commands use 
       const update = route.request().postDataJSON()
       waferWrites.push(update)
       expect(update.device).toBe(storage)
-      const configuration = JSON.parse(values[`${storage}._wafer_configuration`].value)
+      const configuration = JSON.parse(values[waferConfigurationKey].value)
       const positions = configuration[update.wafer_id].measurement_positions
       const position = update.position ?? `measurement_position_${Object.keys(positions).length + 1}`
       const entry = positions[position] ?? { coordinates: update.coordinates }
@@ -163,7 +337,7 @@ test('session spots follow sample changer updates and potentiostat commands use 
       savedSpotIds = matching.map(([id]) => id)
       savedSpotConfig = matching[0]?.[1].measurement_protocol
       const serialized = JSON.stringify(configuration)
-      sendUpdate(`${storage}._wafer_configuration`, serialized)
+      sendUpdate(waferConfigurationKey, serialized)
       await route.fulfill({ json: { status: 'ok', position, configuration: serialized } })
       return
     }
@@ -173,10 +347,22 @@ test('session spots follow sample changer updates and potentiostat commands use 
   })
   const layout = { devices: [], valveIcons: [], plots: [], connections: [], decorations: [{
     id: 'wafer', type: 'wafer_measurement_tab', left: '20px', top: '20px', width: '800px', height: '650px',
-    waferMeasurement: { potentiostatDevice: 'potentiostat_biologic_SP200', sessions: { legacy: {
-      waferId: 'old_wafer', spotLabel: 'Saved spot', capturedAt: '2026-11-17T10:00:00Z',
-      argonFlow: null, nitrogenFlow: null, flowUnit: '', techniqueConfig: null, activeTechnique: '',
-    } } },
+    waferMeasurement: {
+      potentiostatDevice: 'potentiostat_biologic_SP200',
+      sessions: {
+        legacy: {
+          waferId: 'old_wafer', spotLabel: 'Saved spot', capturedAt: '2026-11-17T10:00:00Z',
+          argonFlow: null, nitrogenFlow: null, flowUnit: '', techniqueConfig: null, activeTechnique: '',
+        },
+        removed: {
+          waferId: 'wafer_001', spotLabel: 'Removed storage spot', capturedAt: '2026-11-17T10:00:00Z',
+          argonFlow: null, nitrogenFlow: null, flowUnit: '', techniqueConfig: null, activeTechnique: '',
+          storageLink: { device: storage, position: 'measurement_position_4' },
+        },
+      },
+      spotOverrides: { [`${storage}:storage:wafer_001_measurement_position_1`]: { spotLabel: 'Stale label',
+        techniqueConfig: { techniques: [{ name: 'CV', parameters: { cycles: 99 } }] } } },
+    },
   }] }
   await page.addInitScript((layout) => {
     sessionStorage.setItem('selectedLayout', 'Wafer demo')
@@ -211,9 +397,9 @@ test('session spots follow sample changer updates and potentiostat commands use 
   const renamedMarker = map.getByRole('button', { name: 'Session spot Configured spot edit', exact: true })
   await expect(renamedMarker).toHaveAttribute('aria-pressed', 'true')
   await expect(configuredMarker).toHaveCount(0)
-  const updatedConfiguration = JSON.parse(values[`${storage}._wafer_configuration`].value)
+  const updatedConfiguration = JSON.parse(values[waferConfigurationKey].value)
   updatedConfiguration.wafer_001.measurement_positions.measurement_position_1.coordinates.x = 22
-  sendUpdate(`${storage}._wafer_configuration`, JSON.stringify(updatedConfiguration))
+  sendUpdate(waferConfigurationKey, JSON.stringify(updatedConfiguration))
   await expect(spots.getByText('X: 22 mm · Y: 10 mm · Z: 2 mm')).toBeVisible()
   await spots.getByRole('button', { name: 'Configured spot edit', exact: true }).press('Enter')
   await expect(configuredDialog.getByLabel('Spot X (mm)')).toHaveText('22')
@@ -222,14 +408,14 @@ test('session spots follow sample changer updates and potentiostat commands use 
   await configuredDialog.getByRole('button', { name: 'Cancel technique', exact: true }).click()
   await page.keyboard.press('Escape')
   await expect(configuredDialog).toBeHidden()
-  sendUpdate(`${storage}._wafer_configuration`, waferConfig('wafer_002', 40))
+  sendUpdate(waferConfigurationKey, waferConfig('wafer_002', 40))
   const wafers = page.getByRole('combobox', { name: 'Wafer ID' })
   await expect(wafers).toHaveText('wafer_002')
   await expect(renamedMarker).toHaveCount(0)
   await expect(map.getByRole('button', { name: 'Session spot wafer_002_measurement_position_1' })).toBeVisible()
 
   const additionalWafers = Array.from({ length: 12 }, (_, index) => waferConfig(`wafer_${String(index + 3).padStart(3, '0')}`, 10))
-  sendUpdate(`${storage}._wafer_configuration`, JSON.stringify(Object.assign({}, JSON.parse(waferConfig('wafer_002', 40)),
+  sendUpdate(waferConfigurationKey, JSON.stringify(Object.assign({}, JSON.parse(waferConfig('wafer_002', 40)),
     ...additionalWafers.map((wafer) => JSON.parse(wafer)))))
   await wafers.click()
   const options = page.getByRole('listbox', { name: 'Wafer ID' })
@@ -241,6 +427,9 @@ test('session spots follow sample changer updates and potentiostat commands use 
   await expect(wafers).toHaveText('wafer_014')
 
   await page.getByRole('tab', { name: 'Mode 2: Uniform Deposition' }).click()
+  await expect(spots.getByRole('heading', { name: 'Session spots (13)' })).toBeVisible()
+  await expect(page.getByText('Removed storage spot', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Layout spot drafts' }).getByRole('button', { name: 'Saved spot' })).toBeVisible()
   await map.getByRole('button', { name: 'Session spot wafer_014_measurement_position_1' }).press('Enter')
   await expect(configuredDialog.getByRole('textbox', { name: 'Spot name' })).toHaveValue('wafer_014_measurement_position_1')
   await expect(page.getByRole('dialog', { name: 'Add spot to measurement session', includeHidden: true })).toHaveCount(0)
